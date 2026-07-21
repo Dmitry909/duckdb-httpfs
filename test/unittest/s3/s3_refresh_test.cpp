@@ -337,13 +337,6 @@ static void RunAllRequestRefreshScenarios(const string &client_implementation, b
 	RunListGlobRefreshScenario(client_implementation, connection_caching);
 }
 
-static void RunHandleRequestRefreshScenarios(const string &client_implementation, bool connection_caching) {
-	RunHeadRefreshScenario(client_implementation, connection_caching);
-	RunFullGetRefreshScenario(client_implementation, connection_caching);
-	RunRangeRefreshScenario(client_implementation, connection_caching);
-	RunDeleteRefreshScenario(client_implementation, connection_caching);
-}
-
 static void RunRangeRefreshDisabledScenario() {
 	MockS3ServerConfig config;
 	config.object.bucket = S3TestHelper::BUCKET;
@@ -354,7 +347,7 @@ static void RunRangeRefreshDisabledScenario() {
 
 	DuckDB db(nullptr);
 	Connection con(db);
-	auto test_id = S3TestHelper::ConfigureRefresh(db, con, server, "httplib", false, false);
+	auto test_id = S3TestHelper::ConfigureRefresh(db, con, server, "curl", false, false);
 
 	S3TestHelper::RequireQueryOk(con, "BEGIN TRANSACTION");
 	auto &fs = FileSystem::GetFileSystem(*con.context);
@@ -383,7 +376,7 @@ static void RunListGlobRefreshDisabledScenario() {
 
 	DuckDB db(nullptr);
 	Connection con(db);
-	auto test_id = S3TestHelper::ConfigureRefresh(db, con, server, "httplib", false, false);
+	auto test_id = S3TestHelper::ConfigureRefresh(db, con, server, "curl", false, false);
 
 	S3TestHelper::RequireQueryOk(con, "BEGIN TRANSACTION");
 	auto result = con.Query("SELECT file FROM glob('s3://refresh-bucket/object*.bin')");
@@ -409,7 +402,7 @@ static void RunMultipleStaleHandlesSingleRefreshScenario() {
 
 	DuckDB db(nullptr);
 	Connection con(db);
-	auto test_id = S3TestHelper::ConfigureRefresh(db, con, server, "httplib", false);
+	auto test_id = S3TestHelper::ConfigureRefresh(db, con, server, "curl", false);
 
 	S3TestHelper::RequireQueryOk(con, "BEGIN TRANSACTION");
 	auto &fs = FileSystem::GetFileSystem(*con.context);
@@ -601,8 +594,6 @@ static void RunConfiguredHeaderRefreshScenario(const string &client_implementati
 	S3TestHelper::LoadExtension(db);
 	S3TestHelper::RegisterRefreshProvider(db);
 	auto test_id = S3TestHelper::NextTestId();
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_enable_credential_refresh=true");
 	S3TestHelper::RequireQueryOk(con, StringUtil::Format("SET s3_endpoint='%s'", server.Endpoint()));
@@ -671,7 +662,7 @@ CREATE SECRET refresh_s3_headers (
 } // namespace
 
 TEST_CASE("Explicit S3 versions survive credential refresh", "[httpfs][s3][refresh][s3-version]") {
-	for (const auto &client : {"curl", "httplib"}) {
+	for (const auto &client : {"curl"}) {
 		for (auto target : {MockS3RefreshTarget::HEAD, MockS3RefreshTarget::RANGE_GET, MockS3RefreshTarget::FULL_GET}) {
 			DYNAMIC_SECTION(client << " " << MockS3RefreshTargetName(target)) {
 				auto observations =
@@ -707,12 +698,6 @@ TEST_CASE("Explicit S3 versions survive credential refresh", "[httpfs][s3][refre
 }
 
 TEST_CASE("HTTPFS refreshes S3 credentials across request methods", "[httpfs][s3][refresh]") {
-	SECTION("httplib without connection caching") {
-		RunAllRequestRefreshScenarios("httplib", false);
-	}
-	SECTION("httplib with handle client cache reuse") {
-		RunHandleRequestRefreshScenarios("httplib", false);
-	}
 	SECTION("curl without connection caching") {
 		RunAllRequestRefreshScenarios("curl", false);
 	}
@@ -753,7 +738,7 @@ TEST_CASE("HTTPFS preserves transaction-scoped S3 secrets during refresh", "[htt
 }
 
 TEST_CASE("HTTPFS refreshes S3 credentials for token-specific HTTP 400 errors", "[httpfs][s3][refresh]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " refreshes ExpiredToken during file open") {
 			RunTokenFullGetRefreshScenario(client_implementation, "ExpiredToken");
 		}
@@ -783,18 +768,12 @@ TEST_CASE("HTTPFS reuses one S3 credential refresh across stale handles", "[http
 }
 
 TEST_CASE("S3 credential publication is independent from client invalidation", "[httpfs][s3][refresh]") {
-	SECTION("httplib") {
-		RunRefreshPublicationScenario("httplib", true, false);
-	}
 	SECTION("curl") {
 		RunRefreshPublicationScenario("curl", true, false);
 	}
 }
 
 TEST_CASE("S3 credential refresh composes with a concurrent region publication", "[httpfs][s3][refresh]") {
-	SECTION("httplib") {
-		RunRefreshPublicationScenario("httplib", false, true);
-	}
 	SECTION("curl") {
 		RunRefreshPublicationScenario("curl", false, true);
 	}
@@ -814,7 +793,7 @@ TEST_CASE("S3 credential refresh reconstructs endpoint provenance", "[httpfs][s3
 }
 
 TEST_CASE("S3 credential refresh revalidates and re-signs configured headers", "[httpfs][s3][refresh][headers]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " signs refreshed header material") {
 			RunConfiguredHeaderRefreshScenario(client_implementation, false);
 		}
@@ -825,16 +804,13 @@ TEST_CASE("S3 credential refresh revalidates and re-signs configured headers", "
 }
 
 TEST_CASE("HTTPFS bulk delete follows a refreshed S3 endpoint", "[httpfs][s3][refresh]") {
-	SECTION("httplib") {
-		RunBulkDeleteEndpointRefreshScenario("httplib");
-	}
 	SECTION("curl") {
 		RunBulkDeleteEndpointRefreshScenario("curl");
 	}
 }
 
 TEST_CASE("HTTPFS bulk delete revalidates R2 limits after endpoint refresh", "[httpfs][s3][refresh][delete]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " accepts a compatible prepared batch") {
 			RunBulkDeleteR2PolicyRefreshScenario(client_implementation, 700);
 		}

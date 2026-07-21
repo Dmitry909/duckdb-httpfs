@@ -621,7 +621,7 @@ struct S3UploadLifecycleTest {
 	}
 
 	static void Run(const string &client_implementation) {
-		const auto transfer_error_prefix = client_implementation == "curl" ? "TRANSPORT: " : "UNKNOWN: ";
+		const auto transfer_error_prefix = "TRANSPORT: ";
 		SECTION("abort before initialization does not publish") {
 			RunAbortBeforeInitialization(client_implementation);
 		}
@@ -930,9 +930,6 @@ TEST_CASE("S3 multipart abort rejects returned request errors", "[httpfs][s3][up
 TEST_CASE("S3 upload lifecycle safety", "[httpfs][s3][upload]") {
 	SECTION("curl") {
 		S3UploadLifecycleTest::Run("curl");
-	}
-	SECTION("httplib") {
-		S3UploadLifecycleTest::Run("httplib");
 	}
 }
 

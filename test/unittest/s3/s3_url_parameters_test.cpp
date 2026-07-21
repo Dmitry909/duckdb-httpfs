@@ -36,7 +36,6 @@ static string ReadBlob(Connection &con, const string &path) {
 
 static void Configure(Connection &con, const MockS3Server &server, const string &client) {
 	S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
-	S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 	S3TestHelper::RequireQueryOk(con, "CREATE SECRET reader (TYPE S3, KEY_ID 'id', SECRET 'secret', "
 	                                  "SESSION_TOKEN 'token', ENDPOINT '" +
 	                                      server.Endpoint() + "', URL_STYLE 'path', USE_SSL false)");
@@ -210,7 +209,7 @@ TEST_CASE("S3 default URL parsing treats every parameter as key bytes", "[httpfs
 }
 
 TEST_CASE("S3 refresh keeps the URL policy captured before settings change", "[httpfs][s3][url-parameters]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.auth.stale_key_id = S3TestHelper::STALE_KEY_ID;
 		config.auth.refresh_target = MockS3RefreshTarget::RANGE_GET;
@@ -240,7 +239,7 @@ TEST_CASE("S3 refresh keeps the URL policy captured before settings change", "[h
 }
 
 TEST_CASE("HTTPFS caches S3 question-mark paths under a stable URL policy", "[httpfs][s3][url-parameters]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool force_download : {false, true}) {
 			for (const string policy : {"default", "enabled", "disabled"}) {
 				CAPTURE(client, force_download, policy);
@@ -289,7 +288,7 @@ TEST_CASE("HTTPFS caches S3 question-mark paths under a stable URL policy", "[ht
 }
 
 TEST_CASE("S3 URL policy preserves same-origin HTTP redirects", "[httpfs][s3][url-parameters]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string policy : {"default", "enabled", "disabled"}) {
 			for (const bool signed_request : {false, true}) {
 				CAPTURE(client, policy, signed_request);
@@ -300,7 +299,6 @@ TEST_CASE("S3 URL policy preserves same-origin HTTP redirects", "[httpfs][s3][ur
 				Connection con(db);
 				S3TestHelper::LoadExtension(db);
 				S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
-				S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 				S3TestHelper::RequireQueryOk(
 				    con, "CREATE SECRET reader (TYPE S3, ENDPOINT '" + server.Endpoint() +
 				             "', URL_STYLE 'path', USE_SSL false" +
@@ -324,7 +322,7 @@ TEST_CASE("S3 URL policy preserves same-origin HTTP redirects", "[httpfs][s3][ur
 }
 
 TEST_CASE("Core caches S3 question-mark paths under a stable URL policy", "[httpfs][s3][url-parameters]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string validation : {"VALIDATE_ALL", "NO_VALIDATION"}) {
 			for (const string policy : {"default", "enabled", "disabled"}) {
 				CAPTURE(client, validation, policy);
@@ -458,7 +456,7 @@ TEST_CASE("S3 configuration migration hints respect the captured parsing policy"
 }
 
 TEST_CASE("S3 failed URL parameter reads explain how to restore legacy behavior", "[httpfs][s3][url-parameters]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool full_download : {false, true}) {
 			CAPTURE(client, full_download);
 			MockS3Server server {MockS3ServerConfig()};

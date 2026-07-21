@@ -47,8 +47,6 @@ public:
 	static void ConfigureFixed(DuckDB &db, Connection &con, MockS3Server &server, const string &client_implementation,
 	                           bool s3_routed) {
 		S3TestHelper::LoadExtension(db);
-		S3TestHelper::RequireQueryOk(
-		    con, StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_enable_credential_refresh=false");
 		S3TestHelper::RequireQueryOk(con, "SET http_retries=0");
@@ -73,8 +71,6 @@ CREATE SECRET fixed_upload (
 	}
 
 	static void ConfigureGCS(Connection &con, MockS3Server &server, const string &client_implementation) {
-		S3TestHelper::RequireQueryOk(
-		    con, StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_enable_credential_refresh=false");
 		S3TestHelper::RequireQueryOk(con, "SET http_retries=0");
@@ -145,8 +141,6 @@ CREATE SECRET gcs_upload (
 		S3TestHelper::LoadExtension(db);
 		S3TestHelper::RegisterRefreshProvider(db);
 		auto test_id = S3TestHelper::NextTestId();
-		S3TestHelper::RequireQueryOk(
-		    con, StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_enable_credential_refresh=true");
 		S3TestHelper::RequireQueryOk(con, "SET http_retries=0");
@@ -226,8 +220,6 @@ CREATE SECRET gcs_refresh_upload (
 		S3TestHelper::LoadExtension(db);
 		S3TestHelper::RegisterRefreshProvider(db);
 		auto test_id = S3TestHelper::NextTestId();
-		S3TestHelper::RequireQueryOk(
-		    con, StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 		S3TestHelper::RequireQueryOk(con, "SET httpfs_enable_credential_refresh=true");
 		S3TestHelper::RequireQueryOk(con, "SET http_retries=0");
@@ -1504,22 +1496,16 @@ TEST_CASE("S3 upload request geometry", "[httpfs][s3][upload]") {
 	SECTION("curl") {
 		S3UploadTest::Run("curl");
 	}
-	SECTION("httplib") {
-		S3UploadTest::Run("httplib");
-	}
 }
 
 TEST_CASE("R2 upload request geometry", "[httpfs][s3][upload][r2]") {
 	SECTION("curl") {
 		S3UploadTest::RunFixed("curl");
 	}
-	SECTION("httplib") {
-		S3UploadTest::RunFixed("httplib");
-	}
 }
 
 TEST_CASE("S3 upload policy is stable across credential refresh", "[httpfs][s3][upload][refresh]") {
-	for (const auto &client_implementation : {"curl", "httplib"}) {
+	for (const auto &client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " rejects adaptive-to-fixed refresh") {
 			S3UploadTest::RunUploadPolicyRefreshRejected(client_implementation, false);
 		}
@@ -1531,7 +1517,7 @@ TEST_CASE("S3 upload policy is stable across credential refresh", "[httpfs][s3][
 
 TEST_CASE("GCS billing projects are sent on single and multipart uploads",
           "[httpfs][s3][gcs][upload][requester-pays]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " single PUT") {
 			S3UploadTest::RunGCSRequesterPaysUpload(client_implementation, false);
 		}
@@ -1543,7 +1529,7 @@ TEST_CASE("GCS billing projects are sent on single and multipart uploads",
 
 TEST_CASE("GCS multipart uploads publish refreshed billing projects",
           "[httpfs][s3][gcs][upload][refresh][requester-pays]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation) {
 			S3UploadTest::RunGCSRequesterPaysRefresh(client_implementation);
 		}

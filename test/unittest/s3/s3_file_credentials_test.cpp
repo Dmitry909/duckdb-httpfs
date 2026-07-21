@@ -897,14 +897,13 @@ TEST_CASE("Credentials that expire during a scan are refreshed once",
 
 TEST_CASE("Named S3 files retain metadata through credential refresh and region correction",
           "[httpfs][s3][file_credentials][refresh]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (bool standalone_session : {false, true}) {
 			DYNAMIC_SECTION(client << (standalone_session ? " request session" : " file handle")) {
 				auto config = MakeExpiringConfig();
 				config.auth.required_region = "ap-southeast-2";
 				const auto etag = config.metadata.etag;
 				Fixture f(std::move(config));
-				Fixture::Ok(f.con, "SET httpfs_client_implementation='" + client + "'");
 				auto user_test_id = CreateRefreshableUserSecret(f);
 				GovernedHost::Get().SetKeys("orders", {ORDERS_KEY, ORDERS_KEY_REFRESHED});
 				f.con.BeginTransaction();

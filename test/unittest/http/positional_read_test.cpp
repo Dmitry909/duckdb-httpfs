@@ -39,7 +39,6 @@ static void RequireQueryOk(Connection &con, const string &query) {
 
 static void ConfigureHTTPReadTest(DuckDB &db, Connection &con, const string &client_implementation, idx_t retries = 0) {
 	LoadHTTPFSExtension(db);
-	RequireQueryOk(con, "SET httpfs_client_implementation='" + client_implementation + "'");
 	RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	RequireQueryOk(con, "SET enable_external_file_cache=false");
 	RequireQueryOk(con, "SET http_retries=" + to_string(retries));
@@ -512,7 +511,7 @@ static void RunS3ThresholdFullDownload(const string &client_implementation) {
 } // namespace
 
 TEST_CASE("HTTP positional reads are independent on one handle", "[httpfs][positional-read]") {
-	for (auto &client : {"curl", "httplib"}) {
+	for (auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client << " generic default flags") {
 			RunConcurrentPositionalRead(client, false, false);
 		}
@@ -530,7 +529,6 @@ TEST_CASE("HTTP positional reads are independent on one handle", "[httpfs][posit
 
 TEST_CASE("HTTP positional reads do not move the sequential cursor", "[httpfs][positional-read]") {
 	RunSequentialPositionalSeparation("curl");
-	RunSequentialPositionalSeparation("httplib");
 }
 
 TEST_CASE("HTTP reads select only usable ETag conditions", "[httpfs][positional-read][etag]") {
@@ -573,11 +571,10 @@ TEST_CASE("configured headers do not override positional read headers", "[httpfs
 
 TEST_CASE("HTTP ETag precondition failures are terminal", "[httpfs][positional-read][etag]") {
 	RunPreconditionFailure("curl");
-	RunPreconditionFailure("httplib");
 }
 
 TEST_CASE("HTTP read conditions survive transport retries", "[httpfs][positional-read][retry]") {
-	for (auto &client : {"curl", "httplib"}) {
+	for (auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client << " generic HTTP") {
 			RunConditionSurvivesRetry(client, false);
 		}
@@ -589,13 +586,11 @@ TEST_CASE("HTTP read conditions survive transport retries", "[httpfs][positional
 
 TEST_CASE("S3 GET responses do not change the handle's read condition", "[httpfs][positional-read][s3-version]") {
 	RunImmutableS3ReadCondition("curl", false);
-	RunImmutableS3ReadCondition("httplib", false);
 	RunImmutableS3ReadCondition("curl", true);
-	RunImmutableS3ReadCondition("httplib", true);
 }
 
 TEST_CASE("explicit s3_version_id is carried by every request when reading", "[httpfs][positional-read][s3-version]") {
-	for (const auto &client : {"curl", "httplib"}) {
+	for (const auto &client : {"curl"}) {
 		for (bool pinning : {false, true}) {
 			for (bool full_download : {false, true}) {
 				DYNAMIC_SECTION(client << " pinning=" << pinning << " full_download=" << full_download) {
@@ -610,7 +605,7 @@ TEST_CASE("explicit S3 versions reject writes deletes and wildcard globs before 
 	MockS3Server server {MockS3ServerConfig()};
 	DuckDB db(nullptr);
 	Connection con(db);
-	ConfigureS3ReadTest(db, con, server, "httplib");
+	ConfigureS3ReadTest(db, con, server, "curl");
 	RequireQueryOk(con, "SET s3_enable_deprecated_url_parameters=true");
 	auto &fs = FileSystem::GetFileSystem(*con.context);
 	const auto path = server.S3Path() + "?s3_version_id=user-version";
@@ -631,7 +626,7 @@ TEST_CASE("explicit S3 versions reject writes deletes and wildcard globs before 
 }
 
 TEST_CASE("Explicit S3 versions survive region redirects and cached metadata", "[httpfs][s3-version]") {
-	for (const auto &client : {"curl", "httplib"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			MockS3ServerConfig config;
 			config.auth.required_region = "eu-west-1";
@@ -670,13 +665,11 @@ TEST_CASE("Explicit S3 versions survive region redirects and cached metadata", "
 
 TEST_CASE("HTTP full downloads retain their read condition", "[httpfs][positional-read][full-download]") {
 	RunConditionalFullDownload("curl");
-	RunConditionalFullDownload("httplib");
 	RunS3ThresholdFullDownload("curl");
-	RunS3ThresholdFullDownload("httplib");
 }
 
 TEST_CASE("Provider version metadata stays out of generic HTTP reads", "[httpfs][s3-version][positional-read]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool pinning : {false, true}) {
 			CAPTURE(client, pinning);
 			MockS3ServerConfig config;

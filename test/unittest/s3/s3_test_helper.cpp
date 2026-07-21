@@ -197,7 +197,6 @@ string S3TestHelper::ConfigureRefresh(DuckDB &db, Connection &con, MockS3Server 
 	LoadExtension(db);
 	RegisterRefreshProvider(db);
 
-	RequireQueryOk(con, StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	RequireQueryOk(con, StringUtil::Format("SET httpfs_connection_caching=%s", connection_caching ? "true" : "false"));
 	RequireQueryOk(con,
 	               StringUtil::Format("SET httpfs_enable_credential_refresh=%s", refresh_enabled ? "true" : "false"));
@@ -239,7 +238,6 @@ string S3TestHelper::ConfigureEndpointRefresh(DuckDB &db, Connection &con, const
 	LoadExtension(db);
 	RegisterRefreshProvider(db);
 
-	RequireQueryOk(con, StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	RequireQueryOk(con, "SET httpfs_enable_credential_refresh=true");
 	RequireQueryOk(con, "SET s3_region='us-east-1'");

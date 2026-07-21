@@ -8,9 +8,6 @@ require httpfs
 set ignore_error_messages
 
 statement ok
-SET httpfs_client_implementation='curl';
-
-statement ok
 SET enable_server_cert_verification = true;
 
 query I

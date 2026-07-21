@@ -104,7 +104,6 @@ public:
 	//! Read HTTPFS settings without publishing a transport reuse domain.
 	static unique_ptr<HTTPFSParams> InitializeRawParameters(HTTPFSUtil &http_util, Context &context,
 	                                                        optional_ptr<FileLookupInfo> info);
-	unique_ptr<HTTPClient> InitializeClient(HTTPParams &http_params, const string &proto_host_port) override;
 	void LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> response) override;
 	//! S3's 400 RequestTimeout is retryable; core only knows the generic statuses.
 	bool ShouldRetry(const BaseRequest &request, const HTTPResponse &response) override;

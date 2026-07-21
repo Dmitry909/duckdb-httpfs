@@ -888,8 +888,6 @@ static void ConfigureListRetryTest(DuckDB &db, Connection &con, MockS3Server &se
                                    bool connection_caching = false) {
 	S3TestHelper::LoadExtension(db);
 
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(
 	    con, StringUtil::Format("SET httpfs_connection_caching=%s", connection_caching ? "true" : "false"));
 	S3TestHelper::RequireQueryOk(con, "SET http_retries=" + to_string(retries));
@@ -993,7 +991,7 @@ static void RunMalformedPaginatedListRecoveryTest() {
 
 	DuckDB db(nullptr);
 	Connection con(db);
-	ConfigureListRetryTest(db, con, server, "httplib", 2);
+	ConfigureListRetryTest(db, con, server, "curl", 2);
 
 	auto result = con.Query("SELECT file FROM glob('s3://refresh-bucket/*.bin') ORDER BY file");
 	REQUIRE(result);
@@ -1218,14 +1216,8 @@ TEST_CASE("S3 exhausted HEAD status failures do not gain a GET fallback", "[http
 }
 
 TEST_CASE("HTTPFS retries transient S3 RequestTimeout across request types", "[httpfs][s3][upload]") {
-	SECTION("httplib") {
-		RunAllTransientRetryScenarios("httplib");
-	}
 	SECTION("curl") {
 		RunAllTransientRetryScenarios("curl");
-	}
-	SECTION("httplib retries RequestTimeout on a fresh connection") {
-		RunFreshConnectionRetryScenario("httplib", false);
 	}
 	SECTION("session-local curl retries RequestTimeout on a fresh connection") {
 		RunFreshConnectionRetryScenario("curl", false);
@@ -1236,23 +1228,14 @@ TEST_CASE("HTTPFS retries transient S3 RequestTimeout across request types", "[h
 }
 
 TEST_CASE("HTTPFS retries disconnected S3 DELETE responses", "[httpfs][s3][delete][retry]") {
-	SECTION("httplib") {
-		RunDisconnectedDeleteRetryScenario("httplib");
-	}
 	SECTION("curl") {
 		RunDisconnectedDeleteRetryScenario("curl");
 	}
 }
 
 TEST_CASE("S3 glob recovers from transient ListObjectsV2 errors", "[httpfs][s3][retry]") {
-	SECTION("httplib retries 503") {
-		RunRecoveringListRetryTest("httplib", 503);
-	}
 	SECTION("curl retries 503") {
 		RunRecoveringListRetryTest("curl", 503);
-	}
-	SECTION("httplib retries 400 RequestTimeout") {
-		RunRecoveringListRetryTest("httplib", 400);
 	}
 	SECTION("curl retries 400 RequestTimeout") {
 		RunRecoveringListRetryTest("curl", 400);
@@ -1260,14 +1243,8 @@ TEST_CASE("S3 glob recovers from transient ListObjectsV2 errors", "[httpfs][s3][
 }
 
 TEST_CASE("S3 glob exhausts retries for persistent transient ListObjectsV2 errors", "[httpfs][s3][retry]") {
-	SECTION("httplib exhausts 503 retries") {
-		RunExhaustedListRetryTest("httplib", 503);
-	}
 	SECTION("curl exhausts 503 retries") {
 		RunExhaustedListRetryTest("curl", 503);
-	}
-	SECTION("httplib exhausts 400 RequestTimeout retries") {
-		RunExhaustedListRetryTest("httplib", 400);
 	}
 	SECTION("curl exhausts 400 RequestTimeout retries") {
 		RunExhaustedListRetryTest("curl", 400);
@@ -1275,7 +1252,7 @@ TEST_CASE("S3 glob exhausts retries for persistent transient ListObjectsV2 error
 }
 
 TEST_CASE("S3 ListObjectsV2 reports throttled retries", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			SECTION("counts a 503 SlowDown retry") {
 				RunThrottledListSignalTest(client, 1, 0);
@@ -1297,18 +1274,12 @@ TEST_CASE("S3 ListObjectsV2 reports throttled retries", "[httpfs][s3][retry]") {
 }
 
 TEST_CASE("S3 glob does not retry a generic ListObjectsV2 400", "[httpfs][s3][retry]") {
-	SECTION("httplib") {
-		RunGeneric400ListTest("httplib");
-	}
 	SECTION("curl") {
 		RunGeneric400ListTest("curl");
 	}
 }
 
 TEST_CASE("S3 glob retries malformed successful ListObjectsV2 responses", "[httpfs][s3][retry]") {
-	SECTION("httplib uses fresh session-local connections") {
-		RunMalformedListRecoveryTest("httplib", false);
-	}
 	SECTION("curl uses fresh session-local connections") {
 		RunMalformedListRecoveryTest("curl", false);
 	}
@@ -1318,41 +1289,26 @@ TEST_CASE("S3 glob retries malformed successful ListObjectsV2 responses", "[http
 	SECTION("replays the exact paginated request") {
 		RunMalformedPaginatedListRecoveryTest();
 	}
-	SECTION("httplib rejects required fields from a foreign namespace") {
-		RunNamespaceMismatchListRecoveryTest("httplib");
-	}
 	SECTION("curl rejects required fields from a foreign namespace") {
 		RunNamespaceMismatchListRecoveryTest("curl");
 	}
 }
 
 TEST_CASE("S3 glob exhausts malformed successful ListObjectsV2 retries", "[httpfs][s3][retry]") {
-	SECTION("httplib") {
-		RunMalformedListExhaustionTest("httplib");
-	}
 	SECTION("curl") {
 		RunMalformedListExhaustionTest("curl");
 	}
 }
 
 TEST_CASE("S3 glob honors zero retries for malformed successful ListObjectsV2 responses", "[httpfs][s3][retry]") {
-	SECTION("httplib") {
-		RunMalformedListWithoutRetriesTest("httplib");
-	}
 	SECTION("curl") {
 		RunMalformedListWithoutRetriesTest("curl");
 	}
 }
 
 TEST_CASE("S3 ListObjectsV2 response failures share one retry budget", "[httpfs][s3][retry]") {
-	SECTION("httplib") {
-		RunMixedListRetryBudgetTest("httplib");
-	}
 	SECTION("curl") {
 		RunMixedListRetryBudgetTest("curl");
-	}
-	SECTION("httplib core throttle then malformed response") {
-		RunMixedListRetryBudgetTest("httplib", true);
 	}
 	SECTION("curl core throttle then malformed response") {
 		RunMixedListRetryBudgetTest("curl", true);
@@ -1360,7 +1316,7 @@ TEST_CASE("S3 ListObjectsV2 response failures share one retry budget", "[httpfs]
 }
 
 TEST_CASE("S3 reads share core's retry budget", "[httpfs][s3][retry][shared_retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		for (bool range : {false, true}) {
 			for (bool caching : {false, true}) {
 				CAPTURE(client, range, caching);
@@ -1373,7 +1329,7 @@ TEST_CASE("S3 reads share core's retry budget", "[httpfs][s3][retry][shared_retr
 }
 
 TEST_CASE("S3 credential correction does not spend GET retries", "[httpfs][s3][retry][shared_retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		for (bool range : {false, true}) {
 			for (int status : {401, 403}) {
 				CAPTURE(client, range, status);
@@ -1385,7 +1341,7 @@ TEST_CASE("S3 credential correction does not spend GET retries", "[httpfs][s3][r
 }
 
 TEST_CASE("S3 response and transport failures share a DELETE budget", "[httpfs][s3][retry][shared_retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		for (idx_t retries : {1, 2}) {
 			CAPTURE(client, retries);
 			MockS3ServerConfig config;
@@ -1450,7 +1406,7 @@ static vector<MockS3RequestObservation> GetPrefixListObservations(const vector<M
                                                                   const string &prefix) {
 	vector<MockS3RequestObservation> result;
 	for (auto &observation : GetListObservations(observations)) {
-		// The curl client percent-encodes the prefix, httplib sends it verbatim.
+		// The curl client percent-encodes the prefix.
 		auto target = StringUtil::Replace(observation.target, "%2F", "/");
 		if (target.find("prefix=" + prefix) != string::npos) {
 			result.push_back(observation);
@@ -1637,7 +1593,7 @@ static void RunParallelGlobExhaustedThrottlingTest(const string &client_implemen
 }
 
 TEST_CASE("S3 parallel glob lists prefixes concurrently", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			RunParallelGlobConcurrencyTest(client);
 		}
@@ -1665,7 +1621,7 @@ TEST_CASE("S3 glob validates and resets s3_list_concurrency", "[httpfs][s3][retr
 }
 
 TEST_CASE("S3 parallel glob respects s3_list_concurrency", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			SECTION("serial listing") {
 				RunParallelGlobConcurrencyTest(client, 1);
@@ -1684,7 +1640,7 @@ TEST_CASE("S3 parallel glob respects s3_list_concurrency", "[httpfs][s3][retry]"
 }
 
 TEST_CASE("S3 parallel glob adapts list concurrency to throttling", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			RunParallelGlobAdaptsToThrottlingTest(client);
 		}
@@ -1692,7 +1648,7 @@ TEST_CASE("S3 parallel glob adapts list concurrency to throttling", "[httpfs][s3
 }
 
 TEST_CASE("S3 parallel glob re-issues a throttled prefix listing before failing", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			RunParallelGlobReissuesThrottledPrefixTest(client);
 		}
@@ -1789,7 +1745,7 @@ TEST_CASE("S3 parallel glob reports request-error text without reissuing", "[htt
 }
 
 TEST_CASE("S3 parallel glob lists a failed prefix again when it is read again", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			RunParallelGlobListsFailedPrefixAgainTest(client);
 		}
@@ -1797,7 +1753,7 @@ TEST_CASE("S3 parallel glob lists a failed prefix again when it is read again", 
 }
 
 TEST_CASE("S3 parallel glob fails in bounded time when listing stays throttled", "[httpfs][s3][retry]") {
-	for (const auto &client : {"httplib", "curl"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			RunParallelGlobExhaustedThrottlingTest(client);
 		}
@@ -1861,7 +1817,7 @@ TEST_CASE("S3 glob requests a listing page that it failed to convert again", "[h
 		MockS3Server server(MakeUnconvertibleTreeConfig(1, 10, 4));
 		DuckDB db(nullptr);
 		Connection con(db);
-		ConfigureListRetryTest(db, con, server, "httplib", 0);
+		ConfigureListRetryTest(db, con, server, "curl", 0);
 		// a first page of one directory, listed flat
 		S3TestHelper::RequireQueryOk(con, "SET async_threads=4");
 		REQUIRE(ExpandAgainAfterUnconvertiblePage(con, "s3://refresh-bucket/tree/**") == TreeFiles(1, 10));
@@ -1871,7 +1827,7 @@ TEST_CASE("S3 glob requests a listing page that it failed to convert again", "[h
 		MockS3Server server(MakeUnconvertibleTreeConfig(1, 6, 4));
 		DuckDB db(nullptr);
 		Connection con(db);
-		ConfigureListRetryTest(db, con, server, "httplib", 0);
+		ConfigureListRetryTest(db, con, server, "curl", 0);
 		S3TestHelper::RequireQueryOk(con, "SET async_threads=4");
 		REQUIRE(ExpandAgainAfterUnconvertiblePage(con, "s3://refresh-bucket/tree/**") == TreeFiles(1, 6));
 		REQUIRE(CountListRequestsWithToken(server, "offset-4") == 2);
@@ -1881,7 +1837,7 @@ TEST_CASE("S3 glob requests a listing page that it failed to convert again", "[h
 		MockS3Server server(MakeUnconvertibleTreeConfig(2, 1500, 1000));
 		DuckDB db(nullptr);
 		Connection con(db);
-		ConfigureListRetryTest(db, con, server, "httplib", 0);
+		ConfigureListRetryTest(db, con, server, "curl", 0);
 		REQUIRE(ExpandAgainAfterUnconvertiblePage(con, "s3://refresh-bucket/tree/**") == TreeFiles(2, 1500));
 		// d00/'s second page twice, d01/'s once
 		REQUIRE(CountListRequestsWithToken(server, "offset-1000") == 3);

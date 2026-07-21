@@ -68,10 +68,6 @@ TEST_CASE("HTTPFS owns browser parameters and preserves its provider", "[httpfs]
 		REQUIRE(adapter.GetTransportReusePolicy() == HTTPTransportReusePolicy::EPHEMERAL);
 		HTTPSettings::Initialize(*db.instance);
 		REQUIRE(&db.instance->config.GetHTTPUtil() == &adapter);
-		HTTPTestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='default'");
-		auto invalid_client = con.Query("SET httpfs_client_implementation='curl'");
-		REQUIRE(invalid_client->HasError());
-		REQUIRE(invalid_client->GetError().find("only `wasm` and `default`") != string::npos);
 
 		HTTPTestHelper::RequireQueryOk(con, "SET force_download_threshold=123");
 		HTTPTestHelper::RequireQueryOk(con, "SET extra_http_headers=MAP {'X-Setting': 'setting'}");

@@ -70,7 +70,7 @@ static void RunExhaustedRead(const string &client_implementation) {
 } // namespace
 
 TEST_CASE("HTTP requests name file descriptor exhaustion", "[httpfs][http]") {
-	for (const auto &client : {"curl", "httplib"}) {
+	for (const auto &client : {"curl"}) {
 		CAPTURE(client);
 		RunExhaustedRead(client);
 	}

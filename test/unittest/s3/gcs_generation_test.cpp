@@ -14,7 +14,6 @@ namespace {
 static void ConfigureGenerationTest(DuckDB &db, Connection &con, const MockS3Server &server, const string &client,
                                     bool bearer) {
 	S3TestHelper::LoadExtension(db);
-	S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 	S3TestHelper::RequireQueryOk(con, "SET http_retries=1");
 	S3TestHelper::RequireQueryOk(con, "SET http_retry_wait_ms=1");
 	S3TestHelper::RequireQueryOk(con, "SET http_retry_backoff=1");
@@ -38,7 +37,7 @@ static string ReadObject(Connection &con, const string &path) {
 } // namespace
 
 TEST_CASE("GCS generation checks reject replacement between reads", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool bearer : {false, true}) {
 			for (const bool full_download : {false, true}) {
 				for (const bool enforce : {false, true}) {
@@ -99,7 +98,7 @@ TEST_CASE("GCS generation checks reject replacement between reads", "[httpfs][s3
 }
 
 TEST_CASE("GCS automatic checks can be disabled without disabling explicit selection", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.object.generation = "123";
 		config.object.generations = {{"123", "old bytes"}, {"456", "new bytes"}};
@@ -126,7 +125,7 @@ TEST_CASE("GCS automatic checks can be disabled without disabling explicit selec
 }
 
 TEST_CASE("GCS missing generation metadata falls back to ETags", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.metadata.enforce_if_match = true;
 		MockS3Server server(std::move(config));
@@ -144,7 +143,7 @@ TEST_CASE("GCS missing generation metadata falls back to ETags", "[httpfs][s3][g
 }
 
 TEST_CASE("GCS full downloads preserve metadata when reopened without extra HEADs", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool chunked : {false, true}) {
 			for (const bool force_download : {false, true}) {
 				CAPTURE(client, chunked, force_download);
@@ -181,7 +180,7 @@ TEST_CASE("GCS full downloads preserve metadata when reopened without extra HEAD
 
 TEST_CASE("GCS concurrent forced downloads publish bytes and metadata together",
           "[httpfs][s3][gcs-generation][full-download]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.object.generation = "123";
 		config.object.generations = {{"123", "old bytes"}};
@@ -247,7 +246,7 @@ TEST_CASE("GCS concurrent forced downloads publish bytes and metadata together",
 }
 
 TEST_CASE("GCS explicit generations select historical objects on every read", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool bearer : {false, true}) {
 			for (const string scheme : {"gs", "gcs"}) {
 				for (const bool full_download : {false, true}) {
@@ -312,7 +311,7 @@ TEST_CASE("GCS explicit generations select historical objects on every read", "[
 }
 
 TEST_CASE("GCS generation selection and checks survive credential refresh", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool explicit_selection : {false, true}) {
 			for (const auto target :
 			     {MockS3RefreshTarget::HEAD, MockS3RefreshTarget::RANGE_GET, MockS3RefreshTarget::FULL_GET}) {
@@ -378,7 +377,7 @@ TEST_CASE("GCS generation deletes are rejected before dispatch", "[httpfs][s3][g
 }
 
 TEST_CASE("GCS generation metadata rejects malformed and conflicting responses", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string invalid : {"", "0", "-1", "1.0", "abc", "18446744073709551616", "123,456"}) {
 			CAPTURE(client, invalid);
 			MockS3ServerConfig config;
@@ -409,7 +408,7 @@ TEST_CASE("GCS generation metadata rejects malformed and conflicting responses",
 }
 
 TEST_CASE("GCS invalid GET generation metadata fails before publishing data", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string value : {"invalid", "456"}) {
 			for (const bool full_download : {false, true}) {
 				CAPTURE(client, value, full_download);
@@ -476,7 +475,7 @@ TEST_CASE("GCS generation metadata roundtrips through extended file information"
 }
 
 TEST_CASE("GCS cached metadata remains stable during full downloads", "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.metadata.response_headers = {{"x-goog-generation", "123"}};
 		config.metadata.enforce_generation_match = false;
@@ -515,7 +514,7 @@ TEST_CASE("GCS cached metadata remains stable during full downloads", "[httpfs][
 
 TEST_CASE("GCS cached full downloads cannot bypass another handle's generation check",
           "[httpfs][s3][gcs-generation][full-download]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool unsafe : {false, true}) {
 			CAPTURE(client, unsafe);
 			MockS3ServerConfig config;
@@ -572,7 +571,7 @@ TEST_CASE("GCS cached full downloads cannot bypass another handle's generation c
 
 TEST_CASE("GCS unsafe full downloads publish response metadata without changing the handle",
           "[httpfs][s3][gcs-generation][full-download]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.object.generation = "123";
 		config.object.generations = {{"123", "old bytes"}, {"456", "new bytes"}};
@@ -605,7 +604,7 @@ TEST_CASE("GCS unsafe full downloads publish response metadata without changing 
 
 TEST_CASE("GCS external data cache distinguishes generations with the same ETag and size",
           "[httpfs][s3][gcs-generation]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.object.generation = "123";
 		config.object.generations = {{"123", string(4 * 1024 * 1024, 'a')}, {"456", string(4 * 1024 * 1024, 'b')}};

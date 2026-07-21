@@ -130,8 +130,6 @@ static void RunS3HeaderScenario(const string &client_implementation) {
 	DuckDB db(nullptr);
 	Connection con(db);
 	S3TestHelper::LoadExtension(db);
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, StringUtil::Format(R"(
 CREATE SECRET s3_headers (
@@ -202,8 +200,6 @@ static void RunNormalizedEndpointWireScenario(const string &client_implementatio
 	Connection con(db);
 	S3TestHelper::LoadExtension(db);
 	S3TestHelper::RequireQueryOk(con, "SET s3_enable_deprecated_url_parameters=true");
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
 	S3TestHelper::RequireQueryOk(con, StringUtil::Format(R"(
@@ -273,8 +269,6 @@ static void RunS3RejectedHeaderScenario(const string &client_implementation) {
 	DuckDB db(nullptr);
 	Connection con(db);
 	S3TestHelper::LoadExtension(db);
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, StringUtil::Format(R"(
 CREATE SECRET s3_rejected_headers (
@@ -371,8 +365,6 @@ static void RunS3RegionRedirectScenario(const string &client_implementation, boo
 	DuckDB db(nullptr);
 	Connection con(db);
 	S3TestHelper::LoadExtension(db);
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, "SET enable_logging=true");
 	if (!list_request) {
@@ -457,8 +449,6 @@ CREATE SECRET s3_region_redirect (
 }
 
 static void ConfigureGCSClient(Connection &con, const string &client_implementation) {
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 }
 
@@ -636,8 +626,6 @@ static void RunBulkDeleteSecretIdentityScenario(const string &client_implementat
 	Connection con(db);
 	S3TestHelper::LoadExtension(db);
 	S3TestHelper::RegisterRefreshProvider(db);
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	for (const auto &entry :
 	     {pair<string, string> {"delete_identity_a", "a"}, pair<string, string> {"delete_identity_b", "b"}}) {
@@ -751,8 +739,6 @@ static void RunBulkDeleteEndpointModeIdentityScenario(const string &client_imple
 	S3TestHelper::LoadExtension(db);
 	S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
 	S3TestHelper::RequireQueryOk(con, "SET s3_enable_deprecated_url_parameters=true");
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, StringUtil::Format("SET http_proxy='http://%s'", server.Endpoint()));
 	S3TestHelper::RequireQueryOk(con, R"(
@@ -798,8 +784,6 @@ static void RunBulkDeleteBatchLimitScenario(const string &client_implementation,
 	DuckDB db(nullptr);
 	Connection con(db);
 	S3TestHelper::LoadExtension(db);
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
 
@@ -862,8 +846,6 @@ static void RunGCSListAuthErrorScenario(const string &client_implementation) {
 }
 
 static void ConfigureDirectDelete(Connection &con, MockS3Server &server, const string &client_implementation) {
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
 	S3TestHelper::RequireQueryOk(con, StringUtil::Format(R"(
@@ -938,8 +920,7 @@ static void RunDirectDeleteErrorScenario(const string &client_implementation, bo
 	REQUIRE(threw);
 	if (disconnect) {
 		REQUIRE(error.Type() == ExceptionType::IO);
-		CHECK(
-		    StringUtil::StartsWith(error.RawMessage(), client_implementation == "curl" ? "TRANSPORT: " : "UNKNOWN: "));
+		CHECK(StringUtil::StartsWith(error.RawMessage(), "TRANSPORT: "));
 	} else {
 		REQUIRE(error.Type() == ExceptionType::HTTP);
 		REQUIRE(error.ExtraInfo().at("status_code") == "404");
@@ -2407,7 +2388,7 @@ TEST_CASE("S3 malformed response cleanup does not require retry admission", "[ht
 	}
 	for (idx_t retries : {0, 2}) {
 		CAPTURE(retries);
-		for (const string client : {"curl", "httplib"}) {
+		for (const string client : {"curl"}) {
 			CAPTURE(client);
 			MockS3Server server {MockS3ServerConfig()};
 			DuckDB db(nullptr);
@@ -2551,7 +2532,7 @@ TEST_CASE("S3 body requests expose their signed Content-Type to every transport"
 }
 
 TEST_CASE("S3 PUT and POST send their signed Content-Type exactly once", "[httpfs][s3][headers][content-type]") {
-	for (const auto &client : {"curl", "httplib"}) {
+	for (const auto &client : {"curl"}) {
 		DYNAMIC_SECTION(client) {
 			MockS3ServerConfig config;
 			config.auth.stale_key_id = "NEVER_STALE";
@@ -3113,18 +3094,12 @@ TEST_CASE("S3 request results retain their final request snapshot", "[httpfs][s3
 }
 
 TEST_CASE("HTTPFS preserves S3 error bodies for streamed GETs", "[httpfs][s3][errors]") {
-	SECTION("httplib") {
-		RunFullGetErrorBodyScenario("httplib");
-	}
 	SECTION("curl") {
 		RunFullGetErrorBodyScenario("curl");
 	}
 }
 
 TEST_CASE("HTTPFS streams full GETs without Content-Length", "[httpfs][s3][streaming]") {
-	SECTION("httplib") {
-		RunChunkedFullGetScenario("httplib");
-	}
 	SECTION("curl") {
 		RunChunkedFullGetScenario("curl");
 	}
@@ -3147,9 +3122,6 @@ TEST_CASE("HTTPFS initializes and clones parameters without a configured proxy",
 }
 
 TEST_CASE("HTTP request sessions merge configured headers once", "[httpfs][s3][request-session][headers]") {
-	SECTION("httplib") {
-		RunS3HeaderScenario("httplib");
-	}
 	SECTION("curl") {
 		RunS3HeaderScenario("curl");
 	}
@@ -3159,33 +3131,21 @@ TEST_CASE("S3 region redirects are read from the error body when the header is n
           "[httpfs][request-session][s3][region]") {
 	// a browser hands over only the headers the bucket's CORS rules expose, the body whenever the request was allowed:
 	// this is what a wrong signature region at the global endpoint looks like from there
-	SECTION("400 with the region in the body, httplib") {
-		RunS3RegionRedirectScenario("httplib", false, MockS3RegionRedirectForm::BODY_REGION);
-	}
 	SECTION("400 with the region in the body, curl") {
 		RunS3RegionRedirectScenario("curl", false, MockS3RegionRedirectForm::BODY_REGION);
 	}
 	SECTION("400 with the region in the body, list") {
-		RunS3RegionRedirectScenario("httplib", true, MockS3RegionRedirectForm::BODY_REGION);
+		RunS3RegionRedirectScenario("curl", true, MockS3RegionRedirectForm::BODY_REGION);
 	}
 	// a browser also hides Content-Range unless CORS exposes it: the size then comes from a HEAD after the region fix
-	SECTION("400 with the region in the body, Content-Range hidden, httplib") {
-		RunS3RegionRedirectScenario("httplib", false, MockS3RegionRedirectForm::BODY_REGION, true);
-	}
 	SECTION("400 with the region in the body, Content-Range hidden, curl") {
 		RunS3RegionRedirectScenario("curl", false, MockS3RegionRedirectForm::BODY_REGION, true);
 	}
 }
 
 TEST_CASE("S3 request sessions publish region redirects", "[httpfs][request-session][s3][region]") {
-	SECTION("httplib HEAD") {
-		RunS3RegionRedirectScenario("httplib", false);
-	}
 	SECTION("curl HEAD") {
 		RunS3RegionRedirectScenario("curl", false);
-	}
-	SECTION("httplib LIST") {
-		RunS3RegionRedirectScenario("httplib", true);
 	}
 	SECTION("curl LIST") {
 		RunS3RegionRedirectScenario("curl", true);
@@ -3193,16 +3153,13 @@ TEST_CASE("S3 request sessions publish region redirects", "[httpfs][request-sess
 }
 
 TEST_CASE("GCS bearer authentication is shared by object, list and bulk-delete requests", "[httpfs][s3][gcs][bearer]") {
-	SECTION("httplib") {
-		RunGCSBearerRequestScenario("httplib");
-	}
 	SECTION("curl") {
 		RunGCSBearerRequestScenario("curl");
 	}
 }
 
 TEST_CASE("S3 single-object delete does not probe object metadata", "[httpfs][s3][delete]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " accepts an existing-object 200 response") {
 			RunDirectDeleteSuccessScenario(client_implementation, 200);
 		}
@@ -3219,43 +3176,31 @@ TEST_CASE("S3 single-object delete does not probe object metadata", "[httpfs][s3
 }
 
 TEST_CASE("GCS HMAC signing defaults to the auto region", "[httpfs][s3][gcs][signing]") {
-	SECTION("httplib") {
-		RunGCSHMACDefaultRegionScenario("httplib");
-	}
 	SECTION("curl") {
 		RunGCSHMACDefaultRegionScenario("curl");
 	}
 }
 
 TEST_CASE("S3 bulk delete preserves selected secret identity", "[httpfs][s3][delete][secret]") {
-	SECTION("httplib") {
-		RunBulkDeleteSecretIdentityScenario("httplib");
-	}
 	SECTION("curl") {
 		RunBulkDeleteSecretIdentityScenario("curl");
 	}
 }
 
 TEST_CASE("GCS bulk delete separates billing projects", "[httpfs][s3][gcs][delete][requester-pays]") {
-	SECTION("httplib") {
-		RunGCSBulkDeleteProjectIdentityScenario("httplib");
-	}
 	SECTION("curl") {
 		RunGCSBulkDeleteProjectIdentityScenario("curl");
 	}
 }
 
 TEST_CASE("S3 bulk delete preserves endpoint provenance", "[httpfs][s3][delete][endpoint]") {
-	SECTION("httplib") {
-		RunBulkDeleteEndpointModeIdentityScenario("httplib");
-	}
 	SECTION("curl") {
 		RunBulkDeleteEndpointModeIdentityScenario("curl");
 	}
 }
 
 TEST_CASE("S3 bulk delete follows provider batch limits", "[httpfs][s3][delete][provider]") {
-	for (const string client_implementation : {"httplib", "curl"}) {
+	for (const string client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation << " keeps the S3 batch limit") {
 			RunBulkDeleteBatchLimitScenario(client_implementation, BulkDeleteProviderProfile::S3);
 		}
@@ -3269,9 +3214,6 @@ TEST_CASE("S3 bulk delete follows provider batch limits", "[httpfs][s3][delete][
 }
 
 TEST_CASE("GCS list failures use provider-specific authentication diagnostics", "[httpfs][s3][gcs][errors]") {
-	SECTION("httplib") {
-		RunGCSListAuthErrorScenario("httplib");
-	}
 	SECTION("curl") {
 		RunGCSListAuthErrorScenario("curl");
 	}
@@ -3279,9 +3221,6 @@ TEST_CASE("GCS list failures use provider-specific authentication diagnostics", 
 
 TEST_CASE("S3 request sessions reject conflicting configured headers before HTTP",
           "[httpfs][s3][request-session][headers]") {
-	SECTION("httplib") {
-		RunS3RejectedHeaderScenario("httplib");
-	}
 	SECTION("curl") {
 		RunS3RejectedHeaderScenario("curl");
 	}
@@ -3289,9 +3228,6 @@ TEST_CASE("S3 request sessions reject conflicting configured headers before HTTP
 
 TEST_CASE("S3 full HTTP endpoints route every request through the normalized base path",
           "[httpfs][s3][endpoint][request]") {
-	SECTION("httplib") {
-		RunNormalizedEndpointWireScenario("httplib");
-	}
 	SECTION("curl") {
 		RunNormalizedEndpointWireScenario("curl");
 	}

@@ -130,32 +130,17 @@ TEST_CASE("HTTP sequential reads issue exact ranges without read-ahead", "[httpf
 	SECTION("curl parallel access") {
 		RunExactSequentialReadGeometry("curl", FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS);
 	}
-	SECTION("httplib default flags") {
-		RunExactSequentialReadGeometry("httplib", FileFlags::FILE_FLAGS_READ);
-	}
-	SECTION("httplib DirectIO") {
-		RunExactSequentialReadGeometry("httplib", FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_DIRECT_IO);
-	}
-	SECTION("httplib parallel access") {
-		RunExactSequentialReadGeometry("httplib", FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS);
-	}
 }
 
 TEST_CASE("HTTP sequential read failures leave the cursor unchanged", "[httpfs][read-ahead][short-read]") {
 	SECTION("curl") {
 		RunSequentialFailureKeepsPosition("curl");
 	}
-	SECTION("httplib") {
-		RunSequentialFailureKeepsPosition("httplib");
-	}
 }
 
 TEST_CASE("HTTP sequential reads retain full-download fallback", "[httpfs][read-ahead][full-download]") {
 	SECTION("curl") {
 		RunSequentialFullDownloadFallback("curl");
-	}
-	SECTION("httplib") {
-		RunSequentialFullDownloadFallback("httplib");
 	}
 }
 

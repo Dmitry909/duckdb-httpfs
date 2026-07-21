@@ -61,8 +61,6 @@ static int64_t QueryCount(Connection &con, const string &query) {
 }
 
 static void ConfigureClient(Connection &con, const string &client_implementation) {
-	S3TestHelper::RequireQueryOk(con,
-	                             StringUtil::Format("SET httpfs_client_implementation='%s'", client_implementation));
 	S3TestHelper::RequireQueryOk(con, "SET httpfs_connection_caching=false");
 	S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
 	S3TestHelper::RequireQueryOk(con, "SET enable_curl_server_cert_verification=false");
@@ -636,7 +634,7 @@ WHERE name = 'persistent_sse' AND contains(secret_string, '%s') AND contains(sec
 }
 
 TEST_CASE("S3 SSE-C validates effective transport and credentials before dispatch", "[httpfs][s3][sse-c][request]") {
-	for (const auto client_implementation : {"curl", "httplib"}) {
+	for (const auto client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation) {
 			RunSSECustomerValidation(client_implementation);
 		}
@@ -644,7 +642,7 @@ TEST_CASE("S3 SSE-C validates effective transport and credentials before dispatc
 }
 
 TEST_CASE("S3 SSE-C headers follow the object operation matrix", "[httpfs][s3][sse-c][request]") {
-	for (const auto client_implementation : {"curl", "httplib"}) {
+	for (const auto client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation) {
 			RunSSECustomerMatrix(client_implementation);
 		}
@@ -652,7 +650,7 @@ TEST_CASE("S3 SSE-C headers follow the object operation matrix", "[httpfs][s3][s
 }
 
 TEST_CASE("S3 SSE-C keys can be passed per URL as a query parameter", "[httpfs][s3][sse-c][url]") {
-	for (const auto client_implementation : {"curl", "httplib"}) {
+	for (const auto client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation) {
 			RunSSECustomerUrlParameter(client_implementation);
 		}
@@ -660,7 +658,7 @@ TEST_CASE("S3 SSE-C keys can be passed per URL as a query parameter", "[httpfs][
 }
 
 TEST_CASE("S3 SSE-C supports configured URL scheme aliases", "[httpfs][s3][sse-c][alias]") {
-	for (const auto client_implementation : {"curl", "httplib"}) {
+	for (const auto client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation) {
 			RunSSECustomerAlias(client_implementation);
 		}
@@ -668,7 +666,7 @@ TEST_CASE("S3 SSE-C supports configured URL scheme aliases", "[httpfs][s3][sse-c
 }
 
 TEST_CASE("S3 SSE-C credential refresh rebuilds the encrypted request headers", "[httpfs][s3][sse-c][refresh]") {
-	for (const auto client_implementation : {"curl", "httplib"}) {
+	for (const auto client_implementation : {"curl"}) {
 		DYNAMIC_SECTION(client_implementation) {
 			RunSSECustomerRefresh(client_implementation);
 		}

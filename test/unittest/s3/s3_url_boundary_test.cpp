@@ -14,7 +14,7 @@ namespace duckdb {
 
 TEST_CASE("Ordinary S3 filenames agree across direct reads glob reads and filename predicates",
           "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string key :
 		     {"data/My Report.csv", "data/a+b.csv", "data/a%20b.csv", "data/a#b.csv", "data/p=a%20b/file.csv"}) {
 			CAPTURE(client, key);
@@ -25,7 +25,6 @@ TEST_CASE("Ordinary S3 filenames agree across direct reads glob reads and filena
 			DuckDB db(nullptr);
 			Connection con(db);
 			S3TestHelper::LoadExtension(db);
-			S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 			S3TestHelper::RequireQueryOk(con,
 			                             "CREATE SECRET reader (TYPE S3, KEY_ID 'id', SECRET 'secret', ENDPOINT '" +
 			                                 server.Endpoint() + "', URL_STYLE 'path', USE_SSL false)");
@@ -52,7 +51,7 @@ TEST_CASE("Ordinary S3 filenames agree across direct reads glob reads and filena
 
 TEST_CASE("S3 compatibility mode never interprets marker-looking keys as routing options",
           "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool authenticated : {false, true}) {
 			CAPTURE(client, authenticated);
 			MockS3Server receiver {MockS3ServerConfig()};
@@ -64,7 +63,6 @@ TEST_CASE("S3 compatibility mode never interprets marker-looking keys as routing
 			Connection con(db);
 			S3TestHelper::LoadExtension(db);
 			S3TestHelper::RequireQueryOk(con, "SET s3_enable_deprecated_url_parameters=true");
-			S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 			S3TestHelper::RequireQueryOk(con, "CREATE SECRET reader (TYPE S3, ENDPOINT '" + origin.Endpoint() +
 			                                      "', URL_STYLE 'path', USE_SSL false, URL_COMPATIBILITY_MODE true" +
 			                                      (authenticated ? ", KEY_ID 'id', SECRET 'secret'" : "") + ")");
@@ -80,7 +78,7 @@ TEST_CASE("S3 compatibility mode never interprets marker-looking keys as routing
 }
 
 TEST_CASE("A sole terminal question mark preserves the directly named S3 object", "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		CAPTURE(client);
 		MockS3ServerConfig config;
 		config.object.key = "data/file?";
@@ -88,7 +86,6 @@ TEST_CASE("A sole terminal question mark preserves the directly named S3 object"
 		DuckDB db(nullptr);
 		Connection con(db);
 		S3TestHelper::LoadExtension(db);
-		S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 		S3TestHelper::RequireQueryOk(con, "CREATE SECRET reader (TYPE S3, KEY_ID 'id', SECRET 'secret', ENDPOINT '" +
 		                                      server.Endpoint() + "', URL_STYLE 'path', USE_SSL false)");
 		const auto direct_path = server.S3Path();
@@ -132,7 +129,7 @@ TEST_CASE("A sole terminal question mark preserves the directly named S3 object"
 }
 
 TEST_CASE("S3 globbed configuration-looking keys remain literal", "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		CAPTURE(client);
 		MockS3Server receiver {MockS3ServerConfig()};
 		MockS3ServerConfig server_config;
@@ -144,7 +141,6 @@ TEST_CASE("S3 globbed configuration-looking keys remain literal", "[httpfs][s3][
 		DuckDB db(nullptr);
 		Connection con(db);
 		S3TestHelper::LoadExtension(db);
-		S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 		S3TestHelper::RequireQueryOk(con, "CREATE SECRET glob_reader (TYPE S3, KEY_ID 'TEST_READER', "
 		                                  "SECRET 'test_secret', SESSION_TOKEN 'TEST_TOKEN', ENDPOINT '" +
 		                                      origin.Endpoint() + "', URL_STYLE 'path', USE_SSL false)");
@@ -272,7 +268,7 @@ TEST_CASE("COPY overwrite rejects directory paths that cannot be joined literall
 }
 
 TEST_CASE("S3 COPY preserves ordinary legacy and direct literal writes", "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string kind : {"directory", "legacy-directory", "literal-object", "new-literal-object"}) {
 			CAPTURE(client, kind);
 			const bool missing = kind == "new-literal-object";
@@ -286,7 +282,6 @@ TEST_CASE("S3 COPY preserves ordinary legacy and direct literal writes", "[httpf
 			Connection con(db);
 			S3TestHelper::LoadExtension(db);
 			S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
-			S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 			S3TestHelper::RequireQueryOk(con,
 			                             "CREATE SECRET writer (TYPE S3, KEY_ID 'id', SECRET 'secret', ENDPOINT '" +
 			                                 server.Endpoint() + "', URL_STYLE 'path', USE_SSL false)");
@@ -349,7 +344,7 @@ TEST_CASE("Ordinary S3 glob and direct writes share HTTP metadata cache invalida
 }
 
 TEST_CASE("COPY overwrite rejects S3 dot segments before deleting any objects", "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const string key : {"data/../victim.csv", "data/./victim.csv"}) {
 			CAPTURE(client, key);
 			MockS3ServerConfig config;
@@ -358,7 +353,6 @@ TEST_CASE("COPY overwrite rejects S3 dot segments before deleting any objects", 
 			DuckDB db(nullptr);
 			Connection con(db);
 			S3TestHelper::LoadExtension(db);
-			S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 			S3TestHelper::RequireQueryOk(con,
 			                             "CREATE SECRET writer (TYPE S3, KEY_ID 'id', SECRET 'secret', ENDPOINT '" +
 			                                 server.Endpoint() + "', URL_STYLE 'path', USE_SSL false)");
@@ -378,8 +372,8 @@ TEST_CASE("COPY overwrite rejects S3 dot segments before deleting any objects", 
 	}
 }
 
-TEST_CASE("S3 anonymous redirects remain available on both HTTP clients", "[httpfs][s3][url-boundary]") {
-	for (const string client : {"curl", "httplib"}) {
+TEST_CASE("S3 anonymous redirects remain available", "[httpfs][s3][url-boundary]") {
+	for (const string client : {"curl"}) {
 		CAPTURE(client);
 		MockS3Server receiver {MockS3ServerConfig()};
 		MockS3ServerConfig config;
@@ -390,7 +384,6 @@ TEST_CASE("S3 anonymous redirects remain available on both HTTP clients", "[http
 		Connection con(db);
 		S3TestHelper::LoadExtension(db);
 		S3TestHelper::RequireQueryOk(con, "SET enable_global_s3_configuration=false");
-		S3TestHelper::RequireQueryOk(con, "SET httpfs_client_implementation='" + client + "'");
 		S3TestHelper::RequireQueryOk(con, "CREATE SECRET reader (TYPE S3, ENDPOINT '" + origin.Endpoint() +
 		                                      "', URL_STYLE 'path', USE_SSL false, REQUESTER_PAYS true)");
 		auto result = con.Query("SELECT content FROM read_blob(?)", Value(origin.S3Path()));

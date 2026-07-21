@@ -37,7 +37,6 @@ void HTTPTestHelper::RequireQueryOk(Connection &con, const string &query) {
 void HTTPTestHelper::Configure(DuckDB &db, Connection &con, idx_t retries, const string &client_implementation,
                                bool connection_caching) {
 	LoadExtension(db);
-	RequireQueryOk(con, "SET httpfs_client_implementation='" + client_implementation + "'");
 	RequireQueryOk(con, StringUtil::Format("SET httpfs_connection_caching=%s", connection_caching ? "true" : "false"));
 	RequireQueryOk(con, "SET http_retries=" + to_string(retries));
 	RequireQueryOk(con, "SET http_retry_wait_ms=1");

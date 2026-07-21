@@ -434,7 +434,7 @@ TEST_CASE("HTTP metadata requests reject failed HEAD outcomes before using their
 }
 
 TEST_CASE("HTTP range fallback completes metadata discovery", "[httpfs][head][range-probe][full-download]") {
-	const string client = GENERATE("curl", "httplib");
+	const string client = "curl";
 	CAPTURE(client);
 	MockS3ServerConfig config;
 	config.range.advertise = false;
@@ -744,9 +744,6 @@ TEST_CASE("HTTP range readers resume after the first response headers", "[httpfs
 	SECTION("curl") {
 		RunParallelRangeHeaderRelease("curl");
 	}
-	SECTION("httplib") {
-		RunParallelRangeHeaderRelease("httplib");
-	}
 }
 
 TEST_CASE("HTTP full-download fallback is single-flight", "[httpfs][full-download][range-probe]") {
@@ -756,16 +753,10 @@ TEST_CASE("HTTP full-download fallback is single-flight", "[httpfs][full-downloa
 	SECTION("curl with a shared handle") {
 		RunFullDownloadSingleFlight("curl", true);
 	}
-	SECTION("httplib with separate handles") {
-		RunFullDownloadSingleFlight("httplib", false);
-	}
-	SECTION("httplib with a shared handle") {
-		RunFullDownloadSingleFlight("httplib", true);
-	}
 }
 
 TEST_CASE("HTTP cached downloads retain an existing handle's ETag condition", "[httpfs][full-download][etag]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		MockS3ServerConfig config;
 		config.metadata.response_headers = {{"Cache-Control", "no-store"}};
 		MockS3Server server(std::move(config));
@@ -797,7 +788,7 @@ TEST_CASE("HTTP cached downloads retain an existing handle's ETag condition", "[
 }
 
 TEST_CASE("HTTP cached downloads accept absent GET ETags", "[httpfs][full-download][etag]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const auto behavior : {MockS3ETagBehavior::OMIT, MockS3ETagBehavior::EMPTY}) {
 			CAPTURE(client, behavior);
 			MockS3ServerConfig config;
@@ -833,7 +824,7 @@ TEST_CASE("HTTP cached downloads accept absent GET ETags", "[httpfs][full-downlo
 }
 
 TEST_CASE("HTTP CSV auto-detection reads data when HEAD reports zero bytes", "[httpfs][full-download][issue-5924]") {
-	for (const string client : {"curl", "httplib"}) {
+	for (const string client : {"curl"}) {
 		for (const bool chunked : {false, true}) {
 			CAPTURE(client, chunked);
 			MockS3ServerConfig config;

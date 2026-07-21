@@ -6,7 +6,7 @@
 namespace duckdb {
 
 TEST_CASE("HTTP cache policy preserves repeated response headers", "[httpfs][cache]") {
-	for (const auto &client : {"curl", "httplib"}) {
+	for (const auto &client : {"curl"}) {
 		INFO(client);
 		MockS3ServerConfig config;
 		config.metadata.response_headers = {{"Cache-Control", "max-age=3600"}, {"Cache-Control", "no-cache"}};

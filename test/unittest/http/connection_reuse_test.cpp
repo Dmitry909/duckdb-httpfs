@@ -203,7 +203,7 @@ static void RunCurlConnectionCachingPolicyScenario() {
 	REQUIRE(caching_disabled.GetTransportReusePolicy() == HTTPTransportReusePolicy::EPHEMERAL);
 }
 
-static void RunConnectionCompatibilityScenario(HTTPFSUtil &http_util) {
+static void RunConnectionCompatibilityScenario(HTTPFSCurlUtil &http_util) {
 	HTTPFSParams params(http_util);
 	REQUIRE_FALSE(params.CanReuseTransport());
 	REQUIRE_FALSE(HTTPFSConnectionConfig::Create(params).reuse_domain.IsValid());
@@ -250,23 +250,15 @@ static void RunConnectionCompatibilityScenario(HTTPFSUtil &http_util) {
 	REQUIRE(client->CanReuse(bearer_changed));
 
 	auto ignored_backend_default = params;
-	if (http_util.GetName() == "HTTPFS-Curl") {
-		ignored_backend_default.enable_curl_server_cert_verification = false;
-	} else {
-		ignored_backend_default.enable_server_cert_verification = true;
-	}
+	ignored_backend_default.enable_curl_server_cert_verification = false;
 	ignored_backend_default.RefreshTransportReuseDomain();
 	REQUIRE(ignored_backend_default.GetTransportReuseDomain() == params.GetTransportReuseDomain());
 
 	HTTPFSParams backend_default(http_util);
-	REQUIRE(backend_default.VerifyServerCertificate() == (http_util.GetName() == "HTTPFS-Curl"));
+	REQUIRE(backend_default.VerifyServerCertificate());
 	backend_default.RefreshTransportReuseDomain();
 	auto changed_backend_default = backend_default;
-	if (http_util.GetName() == "HTTPFS-Curl") {
-		changed_backend_default.enable_curl_server_cert_verification = false;
-	} else {
-		changed_backend_default.enable_server_cert_verification = true;
-	}
+	changed_backend_default.enable_curl_server_cert_verification = false;
 	changed_backend_default.RefreshTransportReuseDomain();
 	REQUIRE(changed_backend_default.VerifyServerCertificate() != backend_default.VerifyServerCertificate());
 	REQUIRE(changed_backend_default.GetTransportReuseDomain() != backend_default.GetTransportReuseDomain());
@@ -366,9 +358,6 @@ static void RunConnectionReuseScenario(const string &client_implementation) {
 } // namespace
 
 TEST_CASE("HTTP request sessions allow follow-up requests after completed errors", "[httpfs][request-session]") {
-	SECTION("httplib allows a follow-up request") {
-		RunCompletedErrorFollowup("httplib");
-	}
 	SECTION("curl allows a follow-up request") {
 		RunCompletedErrorFollowup("curl");
 	}
@@ -379,13 +368,10 @@ TEST_CASE("Curl terminal transport errors are not reused", "[httpfs][request-ses
 }
 
 TEST_CASE("HTTP GET callbacks distinguish completed errors from failed transfers", "[httpfs][get-completion]") {
-	const auto use_curl = GENERATE(false, true);
 	const auto truncate = GENERATE(false, true);
 	const idx_t retries = GENERATE(0, 1);
-	HTTPFSUtil httplib_util;
-	HTTPFSCurlUtil curl_util;
-	HTTPFSUtil &http_util = use_curl ? curl_util : httplib_util;
-	CAPTURE(http_util.GetName(), truncate, retries);
+	HTTPFSCurlUtil http_util;
+	CAPTURE(truncate, retries);
 
 	MockS3ServerConfig config;
 	config.failures.transient_get_failures = 1;
@@ -429,10 +415,6 @@ TEST_CASE("HTTP GET callbacks distinguish completed errors from failed transfers
 	CHECK(server.Observations().size() == (retried ? 2 : 1));
 	if (failed_transfer) {
 		CHECK_FALSE(response->GetRequestError().GetMessage().empty());
-		if (!use_curl) {
-			CHECK(response->HasHeader("Content-Length"));
-			CHECK(response->body == "<");
-		}
 	} else {
 		CHECK(callback_status == response->status);
 		if (!retried) {
@@ -446,11 +428,7 @@ TEST_CASE("HTTP GET callbacks distinguish completed errors from failed transfers
 }
 
 TEST_CASE("HTTP GET response handlers can stop before reading the body", "[httpfs][get-completion]") {
-	const auto use_curl = GENERATE(false, true);
-	HTTPFSUtil httplib_util;
-	HTTPFSCurlUtil curl_util;
-	HTTPFSUtil &http_util = use_curl ? curl_util : httplib_util;
-	CAPTURE(http_util.GetName());
+	HTTPFSCurlUtil http_util;
 	MockS3Server server {MockS3ServerConfig()};
 	HTTPFSParams params(http_util);
 	params.retries = 1;
@@ -492,7 +470,7 @@ TEST_CASE("Curl request headers preserve empty field values", "[httpfs][curl][he
 }
 
 TEST_CASE("HTTP clients send session headers once", "[httpfs][headers]") {
-	for (const auto &backend : {"curl", "httplib"}) {
+	for (const auto &backend : {"curl"}) {
 		DYNAMIC_SECTION(backend) {
 			MockS3Server server {MockS3ServerConfig()};
 			DuckDB db(nullptr);
@@ -526,30 +504,27 @@ TEST_CASE("HTTP clients send session headers once", "[httpfs][headers]") {
 }
 
 TEST_CASE("HTTP PUT respects explicit Content-Type and retains the fallback", "[httpfs][headers][content-type]") {
-	HTTPFSUtil httplib_util;
-	HTTPFSCurlUtil curl_util;
-	for (auto &http_util : {reference<HTTPFSUtil>(httplib_util), reference<HTTPFSUtil>(curl_util)}) {
-		for (bool explicit_header : {false, true}) {
-			DYNAMIC_SECTION(http_util.get().GetName() << " explicit=" << explicit_header) {
-				MockS3Server server {MockS3ServerConfig()};
-				HTTPFSParams params(http_util);
-				auto client = http_util.get().InitializeClient(params, "http://" + server.Endpoint());
-				const string fallback_type = "application/octet-stream";
-				HTTPHeaders headers;
-				if (explicit_header) {
-					headers.InsertIfAbsent("cOnTeNt-TyPe", "application/xml");
-				}
-				const string body = "payload";
-				PutRequestInfo request(server.HTTPPath(), headers, params, const_data_ptr_cast(body.data()),
-				                       body.size(), fallback_type);
-				auto response = http_util.get().Request(request, client);
-				REQUIRE(response);
-				REQUIRE(response->Success());
-				auto observations = server.Observations();
-				REQUIRE(observations.size() == 1);
-				REQUIRE(MockS3HeaderValues(observations[0], "Content-Type") ==
-				        vector<string> {explicit_header ? "application/xml" : fallback_type});
+	HTTPFSCurlUtil http_util;
+	for (bool explicit_header : {false, true}) {
+		DYNAMIC_SECTION("explicit=" << explicit_header) {
+			MockS3Server server {MockS3ServerConfig()};
+			HTTPFSParams params(http_util);
+			auto client = http_util.InitializeClient(params, "http://" + server.Endpoint());
+			const string fallback_type = "application/octet-stream";
+			HTTPHeaders headers;
+			if (explicit_header) {
+				headers.InsertIfAbsent("cOnTeNt-TyPe", "application/xml");
 			}
+			const string body = "payload";
+			PutRequestInfo request(server.HTTPPath(), headers, params, const_data_ptr_cast(body.data()), body.size(),
+			                       fallback_type);
+			auto response = http_util.Request(request, client);
+			REQUIRE(response);
+			REQUIRE(response->Success());
+			auto observations = server.Observations();
+			REQUIRE(observations.size() == 1);
+			REQUIRE(MockS3HeaderValues(observations[0], "Content-Type") ==
+			        vector<string> {explicit_header ? "application/xml" : fallback_type});
 		}
 	}
 }
@@ -602,10 +577,6 @@ TEST_CASE("Curl pooled bodyless requests do not inherit upload state", "[httpfs]
 }
 
 TEST_CASE("HTTP clients record request and byte counters", "[httpfs][http-state]") {
-	SECTION("httplib") {
-		HTTPFSUtil http_util;
-		RunHTTPStateCounterScenario(http_util);
-	}
 	SECTION("curl") {
 		HTTPFSCurlUtil http_util;
 		RunHTTPStateCounterScenario(http_util);
@@ -615,10 +586,6 @@ TEST_CASE("HTTP clients record request and byte counters", "[httpfs][http-state]
 TEST_CASE("Curl connection caching selects the manager reuse policy", "[httpfs][connection-cache]") {
 	RunCurlConnectionCachingPolicyScenario();
 
-	SECTION("httplib checks connection configuration") {
-		HTTPFSUtil http_util;
-		RunConnectionCompatibilityScenario(http_util);
-	}
 	SECTION("curl checks connection configuration") {
 		HTTPFSCurlUtil http_util;
 		RunConnectionCompatibilityScenario(http_util);
@@ -632,9 +599,6 @@ TEST_CASE("Curl connection caching selects the manager reuse policy", "[httpfs][
 	SECTION("request snapshots use their captured provider's domain") {
 		RunSnapshotProviderDomainScenario();
 	}
-	SECTION("httplib reuses its session connection") {
-		RunConnectionReuseScenario("httplib");
-	}
 	SECTION("curl reuses its shared connection") {
 		RunConnectionReuseScenario("curl");
 	}
@@ -642,7 +606,7 @@ TEST_CASE("Curl connection caching selects the manager reuse policy", "[httpfs][
 
 TEST_CASE("HTTP clients isolate request credentials across connections",
           "[httpfs][connection-cache][request-session]") {
-	for (const auto &backend : {"curl", "httplib"}) {
+	for (const auto &backend : {"curl"}) {
 		DYNAMIC_SECTION(backend) {
 			MockS3Server server {MockS3ServerConfig()};
 			DuckDB db(nullptr);
@@ -690,7 +654,7 @@ TEST_CASE("HTTP clients isolate request credentials across connections",
 			REQUIRE(ports[0] != 0);
 			REQUIRE(ports[0] == ports[3]);
 			REQUIRE(ports[1] == ports[2]);
-			REQUIRE((ports[0] == ports[1]) == (string(backend) == "curl"));
+			REQUIRE(ports[0] == ports[1]);
 			HTTPTestHelper::RequireQueryOk(first, "ROLLBACK");
 			HTTPTestHelper::RequireQueryOk(second, "ROLLBACK");
 		}
