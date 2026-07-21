@@ -10,11 +10,6 @@ require parquet
 statement ok
 CALL enable_logging('HTTP');
 
-foreach httpfs_implementation curl httplib
-
-statement ok
-SET httpfs_client_implementation='{httpfs_implementation}';
-
 query II
 select * from 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/job_role_type.parquet' order by all;
 ----
@@ -47,13 +42,6 @@ select * from 'https://github.com/duckdb/duckdb/raw/9cf66f950dde0173e1a863a7659b
 
 # Regression for duckdb/duckdb#5924 is covered by the local HTTP mock in
 # test/unittest/http/range_read_test.cpp ([issue-5924]).
-
-endloop
-
-statement error
-SET httpfs_client_implementation='unkown';
-----
-<REGEX>:.*Unsupported option for httpfs_client_implementation.*
 
 #FIXME this test fails: file is nonexistent
 mode skip

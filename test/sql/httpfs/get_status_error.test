@@ -9,9 +9,6 @@ require-env PYTHON_HTTP_SERVER_URL
 set ignore_error_messages
 
 statement ok
-SET httpfs_client_implementation='curl';
-
-statement ok
 SET force_download=true;
 
 statement ok
