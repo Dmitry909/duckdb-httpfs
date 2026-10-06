@@ -1108,7 +1108,7 @@ HTTPException S3RequestUtil::GetError(const S3AuthParams &s3_auth_params, const 
 	// the browser reports a response it was not allowed to read as a 404 whose reason names CORS; it cannot tell a
 	// bucket without a CORS rule for this origin from a regional endpoint's redirect, which carries no CORS headers
 	if (response.status == HTTPStatusCode::NotFound_404 && StringUtil::Contains(response.reason, "CORS")) {
-		extra_text += " The browser did not let DuckDB read the response: either the bucket has no CORS rule for this "
+		extra_text += " The browser did not let the response be read: either the bucket has no CORS rule for this "
 		              "origin, or the request went to another region's endpoint, whose redirect carries no CORS "
 		              "headers. Set the bucket's region, or leave it unset so the request goes through the global "
 		              "endpoint, which names the region in a way the browser can read.";
