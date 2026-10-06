@@ -324,8 +324,8 @@ HTTPException HTTPFSUtil::GetHTTPStatusError(const HTTPResponse &response, Reque
 HTTPException HTTPFileSystem::GetHTTPError(const HTTPRequestResult &result, RequestType request_type) {
 	string details;
 	if (result.response->status == HTTPStatusCode::RangeNotSatisfiable_416) {
-		details = " This could mean the file was changed. Try disabling the duckdb http metadata cache "
-		          "if enabled, and confirm the server supports range requests.";
+		details = " This could mean the file was changed. Try disabling the http metadata cache "
+		          "(enable_http_metadata_cache) if enabled, and confirm the server supports range requests.";
 	}
 	return HTTPFSUtil::GetHTTPStatusError(*result.response, request_type, "on", result.display_url, details);
 }
