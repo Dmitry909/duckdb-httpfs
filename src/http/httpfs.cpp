@@ -85,6 +85,7 @@ private:
 
 	void ReadSettings() {
 		FileOpener::TryGetCurrentSetting(opener, "http_timeout", result->timeout, info);
+		FileOpener::TryGetCurrentSetting(opener, "http_connect_timeout_ms", result->connect_timeout_ms, info);
 		FileOpener::TryGetCurrentSetting(opener, "force_download", result->force_download, info);
 		FileOpener::TryGetCurrentSetting(opener, "force_download_threshold", result->force_download_threshold, info);
 		FileOpener::TryGetCurrentSetting(opener, "auto_fallback_to_full_download",
@@ -390,11 +391,11 @@ static bool RespondedWithRangeRequestNotSupported(const HTTPResponse &res) {
 }
 
 bool HTTPFileSystem::TryRangeRequest(FileHandle &handle, const string &url, const HTTPHeaders &header_map,
-                                     const HTTPReadConfig &read_config, idx_t file_offset, data_ptr_t buffer_out,
-                                     idx_t buffer_out_len) {
+                                     const HTTPReadConfig &read_config, idx_t file_offset,
+                                     std::span<const FileReadTarget> targets) {
 	auto &hfh = handle.Cast<HTTPFileHandle>();
 
-	auto res = GetRangeRequest(handle, url, header_map, read_config, file_offset, buffer_out, buffer_out_len);
+	auto res = GetRangeRequest(handle, url, header_map, read_config, file_offset, targets);
 
 	if (res) {
 		ThrowIfReadConditionFailed(hfh, read_config, *res);
@@ -419,9 +420,11 @@ bool HTTPFileSystem::TryRangeRequest(FileHandle &handle, const string &url, cons
 	throw IOException("Unknown error for HTTP %s to '%s'", EnumUtil::ToString(RequestType::GET_REQUEST), url);
 }
 
-bool HTTPFileSystem::ReadAt(FileHandle &handle, data_ptr_t buffer, idx_t read_size, idx_t location,
+bool HTTPFileSystem::ReadAt(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location,
                             const HTTPReadConfig &read_config) {
 	auto &hfh = handle.Cast<HTTPFileHandle>();
+	FileReadTargetWriter writer(targets);
+	const auto read_size = writer.Capacity();
 	if (read_size > NumericLimits<idx_t>::Maximum() - location) {
 		throw IOException("HTTP read range overflow for file \"%s\"", hfh.path);
 	}
@@ -435,11 +438,9 @@ bool HTTPFileSystem::ReadAt(FileHandle &handle, data_ptr_t buffer, idx_t read_si
 			throw IOException("Cached file length can't satisfy the requested Read. You can try to resolve this by "
 			                  "enabling `SET force_download=true`");
 		}
-		if (read_size > 0) {
-			memcpy(buffer, cached_file->GetData() + location, read_size);
-		}
+		writer.Write(const_data_ptr_cast(cached_file->GetData() + location), read_size);
 	} else if (read_size > 0) {
-		if (!TryRangeRequest(hfh, hfh.path, {}, read_config, location, buffer, read_size)) {
+		if (!TryRangeRequest(hfh, hfh.path, {}, read_config, location, targets)) {
 			return false;
 		}
 	}
@@ -448,9 +449,9 @@ bool HTTPFileSystem::ReadAt(FileHandle &handle, data_ptr_t buffer, idx_t read_si
 	return true;
 }
 
-void HTTPFileSystem::ReadAtWithFallback(FileHandle &handle, data_ptr_t buffer, idx_t read_size, idx_t location,
+void HTTPFileSystem::ReadAtWithFallback(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location,
                                         const HTTPReadConfig &read_config) {
-	auto success = ReadAt(handle, buffer, read_size, location, read_config);
+	auto success = ReadAt(handle, targets, location, read_config);
 	if (success) {
 		return;
 	}
@@ -481,19 +482,34 @@ void HTTPFileSystem::ReadAtWithFallback(FileHandle &handle, data_ptr_t buffer, i
 		    hfh.path, static_cast<uint64_t>(head_reported_length), static_cast<uint64_t>(downloaded_length)));
 	}
 
-	if (!ReadAt(handle, buffer, read_size, location, read_config)) {
+	if (!ReadAt(handle, targets, location, read_config)) {
 		throw HTTPException("Failed to read from HTTP file after automatically retrying a full file download.");
 	}
 }
 
 void HTTPFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+	const FileReadTarget target {data_ptr_cast(buffer), NumericCast<idx_t>(nr_bytes)};
+	ReadScattered(handle, std::span(&target, 1), location);
+}
+
+void HTTPFileSystem::ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) {
 	auto &hfh = handle.Cast<HTTPFileHandle>();
-	auto read_size = NumericCast<idx_t>(nr_bytes);
-	if (read_size == 0) {
+	if (FileReadTarget::TotalSize(targets) == 0) {
 		return;
 	}
 	auto read_config = hfh.GetReadConfig();
-	ReadAtWithFallback(handle, data_ptr_cast(buffer), read_size, location, read_config);
+	ReadAtWithFallback(handle, targets, location, read_config);
+}
+
+void HTTPFileSystem::ReadStreamed(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location,
+                                  FileReadProgress &progress) {
+	auto &hfh = handle.Cast<HTTPFileHandle>();
+	if (FileReadTarget::TotalSize(targets) == 0) {
+		return;
+	}
+	auto read_config = hfh.GetReadConfig();
+	read_config.progress = &progress;
+	ReadAtWithFallback(handle, targets, location, read_config);
 }
 
 int64_t HTTPFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
@@ -506,7 +522,8 @@ int64_t HTTPFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes)
 	read_size = MinValue<idx_t>(hfh.length - hfh.file_offset, read_size);
 	const auto location = hfh.file_offset;
 	auto read_config = hfh.GetReadConfig();
-	ReadAtWithFallback(handle, data_ptr_cast(buffer), read_size, location, read_config);
+	const FileReadTarget target {data_ptr_cast(buffer), read_size};
+	ReadAtWithFallback(handle, std::span(&target, 1), location, read_config);
 	hfh.file_offset += read_size;
 	return NumericCast<int64_t>(read_size);
 }
@@ -561,14 +578,17 @@ FileMetadata HTTPFileSystem::Stats(FileHandle &handle) {
 	return metadata;
 }
 
-bool HTTPFileSystem::FileExists(const string &filename, optional_ptr<FileOpener> opener) {
+FileExistence HTTPFileSystem::TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
+                                            optional_ptr<ErrorData> error) {
 	try {
-		auto handle = OpenFile(filename, FileFlags::FILE_FLAGS_READ, opener);
-		(void)handle; // suppress warning
-		return true;
-	} catch (...) {
-		return false;
-	};
+		OpenFileInfo file(filename);
+		auto handle = CreateHandle(file, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS, opener);
+		handle->metadata_only = true;
+		handle->Initialize(file, opener);
+		return handle->file_not_found ? FileExistence::MISSING : FileExistence::EXISTS;
+	} catch (std::exception &ex) {
+		return ClassifyExistenceFailure(ex, error);
+	}
 }
 
 bool HTTPFileSystem::CanHandleFile(const string &fpath) {
@@ -1014,7 +1034,8 @@ unique_ptr<HTTPResponse> HTTPFileHandle::RetryFileInfoWithRange(HTTPFileSystem &
                                                                 timestamp_t &response_time) {
 	auto config = BuildReadConfig();
 	request_time = Timestamp::GetCurrentTimestamp();
-	auto response = hfs.GetRangeRequest(*this, path, {}, config, 0, nullptr, 2);
+	const FileReadTarget probe {nullptr, 2};
+	auto response = hfs.GetRangeRequest(*this, path, {}, config, 0, std::span(&probe, 1));
 	response_time = Timestamp::GetCurrentTimestamp();
 	if (response->status == HTTPStatusCode::PartialContent_206 || response->status == HTTPStatusCode::Accepted_202 ||
 	    response->status == HTTPStatusCode::OK_200) {
@@ -1161,7 +1182,7 @@ bool HTTPFileHandle::TryInitializeRead(HTTPFileSystem &hfs, optional_ptr<HTTPMet
 		return false;
 	}
 	auto request_snapshot = request_session->Capture().snapshot;
-	if (request_snapshot->Params().force_download) {
+	if (request_snapshot->Params().force_download && !metadata_only) {
 		FinalizeReadConfig();
 		auto cached_file = hfs.FullDownload(*this, GetReadConfig(), should_write_cache);
 		if (cached_file) {
@@ -1190,7 +1211,7 @@ void HTTPFileHandle::InitializeFileInfo(HTTPFileSystem &hfs, optional_ptr<HTTPMe
 	}
 	FinalizeReadConfig();
 
-	if (flags.OpenForReading()) {
+	if (flags.OpenForReading() && !metadata_only) {
 		auto request_snapshot = request_session->Capture().snapshot;
 		const auto has_cache_state = (request_snapshot->Params().state != nullptr) && (length == 0);
 		const auto always_download = force_full_download;
@@ -1206,9 +1227,11 @@ void HTTPFileHandle::InitializeFileInfo(HTTPFileSystem &hfs, optional_ptr<HTTPMe
 			}
 			length = hfs.FullDownload(*this, GetReadConfig(), should_write_cache)->GetSize();
 		}
-		if (should_write_cache && (cache->OverridesResponseCachePolicy() || CanReuseCachedData())) {
-			cache->Insert(path, GetCacheEntry());
-		}
+	}
+	const auto length_known = !metadata_only || length != 0;
+	if (flags.OpenForReading() && should_write_cache && length_known &&
+	    (cache->OverridesResponseCachePolicy() || CanReuseCachedData())) {
+		cache->Insert(path, GetCacheEntry());
 	}
 }
 
