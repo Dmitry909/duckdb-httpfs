@@ -56,6 +56,7 @@ void AWSEnvironmentCredentialsProvider::SetAll() {
 	this->SetExtensionOptionValue("s3_region", REGION_ENV_VAR);
 	this->SetExtensionOptionValue("s3_endpoint", SDB_ENDPOINT_ENV_VAR);
 	this->SetExtensionOptionValue("s3_use_ssl", SDB_USE_SSL_ENV_VAR);
+	this->SetExtensionOptionValue("s3_url_style", SDB_URL_STYLE_ENV_VAR);
 	this->SetExtensionOptionValue("s3_kms_key_id", SDB_KMS_KEY_ID_ENV_VAR);
 	this->SetExtensionOptionValue("s3_requester_pays", SDB_REQUESTER_PAYS_ENV_VAR);
 }

@@ -199,6 +199,7 @@ public:
 	static constexpr const char *DEFAULT_REGION_ENV_VAR = "AWS_DEFAULT_REGION";
 	static constexpr const char *SDB_ENDPOINT_ENV_VAR = "SDB_S3_ENDPOINT";
 	static constexpr const char *SDB_USE_SSL_ENV_VAR = "SDB_S3_USE_SSL";
+	static constexpr const char *SDB_URL_STYLE_ENV_VAR = "SDB_S3_URL_STYLE";
 	static constexpr const char *SDB_KMS_KEY_ID_ENV_VAR = "SDB_S3_KMS_KEY_ID";
 	static constexpr const char *SDB_REQUESTER_PAYS_ENV_VAR = "SDB_S3_REQUESTER_PAYS";
 
