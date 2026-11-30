@@ -54,10 +54,10 @@ void AWSEnvironmentCredentialsProvider::SetExtensionOptionValue(const Identifier
 void AWSEnvironmentCredentialsProvider::SetAll() {
 	this->SetExtensionOptionValue("s3_region", DEFAULT_REGION_ENV_VAR);
 	this->SetExtensionOptionValue("s3_region", REGION_ENV_VAR);
-	this->SetExtensionOptionValue("s3_endpoint", DUCKDB_ENDPOINT_ENV_VAR);
-	this->SetExtensionOptionValue("s3_use_ssl", DUCKDB_USE_SSL_ENV_VAR);
-	this->SetExtensionOptionValue("s3_kms_key_id", DUCKDB_KMS_KEY_ID_ENV_VAR);
-	this->SetExtensionOptionValue("s3_requester_pays", DUCKDB_REQUESTER_PAYS_ENV_VAR);
+	this->SetExtensionOptionValue("s3_endpoint", SDB_ENDPOINT_ENV_VAR);
+	this->SetExtensionOptionValue("s3_use_ssl", SDB_USE_SSL_ENV_VAR);
+	this->SetExtensionOptionValue("s3_kms_key_id", SDB_KMS_KEY_ID_ENV_VAR);
+	this->SetExtensionOptionValue("s3_requester_pays", SDB_REQUESTER_PAYS_ENV_VAR);
 }
 
 S3AuthParams::S3AuthParams() = default;
