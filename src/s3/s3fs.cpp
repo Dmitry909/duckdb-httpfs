@@ -355,6 +355,11 @@ void S3FileSystem::CopyFile(const string &source, const string &target, optional
 	}
 }
 
+void S3FileSystem::MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
+	CopyFile(source, target, opener);
+	RemoveFile(source, opener);
+}
+
 void S3FileSystem::CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) {
 	CreateDirectoryExtended(directory, {CreateDirectoryMode::SINGLE}, opener);
 }
