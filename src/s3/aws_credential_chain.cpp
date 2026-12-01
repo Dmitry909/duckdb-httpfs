@@ -350,27 +350,55 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 }
 
 shared_ptr<const AWSCredentials> AWSCredentialChain::Current() {
-	lock_guard<mutex> guard(lock);
+	unique_lock<mutex> guard(lock);
 	if (source == Source::UNKNOWN) {
 		source = Detect();
 	}
 	if (source == Source::NONE) {
 		return nullptr;
 	}
-	auto now = NowSeconds();
-	if (current && (!current->expiration.IsValid() ||
-	                now + REFRESH_BEFORE_SECONDS < static_cast<int64_t>(current->expiration.GetIndex()))) {
-		return current;
-	}
-	try {
-		current = make_shared_ptr<const AWSCredentials>(Fetch(source));
-	} catch (std::exception &) {
-		if (current && current->expiration.IsValid() && now < static_cast<int64_t>(current->expiration.GetIndex())) {
+	for (;;) {
+		const auto now = NowSeconds();
+		const auto expires_after = [&](int64_t seconds) {
+			return !current->expiration.IsValid() ||
+			       now + seconds < static_cast<int64_t>(current->expiration.GetIndex());
+		};
+		const bool valid = current && expires_after(0);
+		if ((current && expires_after(REFRESH_BEFORE_SECONDS)) || (valid && (refreshing || now < retry_at))) {
 			return current;
 		}
-		throw;
+		if (refreshing) {
+			lock.Await(absl::Condition(
+			    +[](bool *busy) { return !*busy; }, &refreshing));
+			continue;
+		}
+		if (now < retry_at) {
+			std::rethrow_exception(failure);
+		}
+		refreshing = true;
+		guard.unlock();
+		shared_ptr<const AWSCredentials> fetched;
+		std::exception_ptr error;
+		try {
+			fetched = make_shared_ptr<const AWSCredentials>(Fetch(source));
+		} catch (...) {
+			error = std::current_exception();
+		}
+		guard.lock();
+		refreshing = false;
+		if (fetched) {
+			current = std::move(fetched);
+			retry_at = 0;
+			failure = nullptr;
+			return current;
+		}
+		failure = error;
+		retry_at = now + RETRY_AFTER_SECONDS;
+		if (valid) {
+			return current;
+		}
+		std::rethrow_exception(failure);
 	}
-	return current;
 }
 
 } // namespace duckdb

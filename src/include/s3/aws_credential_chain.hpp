@@ -6,6 +6,7 @@
 #include "duckdb/common/string.hpp"
 
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <string_view>
 
@@ -21,6 +22,7 @@ struct AWSCredentials {
 class AWSCredentialChain {
 public:
 	static constexpr int64_t REFRESH_BEFORE_SECONDS = 5 * 60;
+	static constexpr int64_t RETRY_AFTER_SECONDS = 10;
 
 	static AWSCredentialChain &Get();
 
@@ -40,6 +42,9 @@ private:
 	mutex lock;
 	Source source = Source::UNKNOWN;
 	shared_ptr<const AWSCredentials> current;
+	bool refreshing = false;
+	int64_t retry_at = 0;
+	std::exception_ptr failure;
 };
 
 } // namespace duckdb
