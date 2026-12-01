@@ -53,9 +53,10 @@ size_t AppendBody(char *data, size_t size, size_t count, void *out) {
 }
 
 Response Call(const char *method, const string &url, const vector<string> &headers, long timeout_ms) {
+	const auto shown = url.substr(0, url.find('?'));
 	unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), &curl_easy_cleanup);
 	if (!curl) {
-		throw IOException("Could not start a request to %s", url);
+		throw IOException("Could not start a request to %s", shown);
 	}
 	Response response;
 	curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
@@ -79,11 +80,11 @@ Response Call(const char *method, const string &url, const vector<string> &heade
 	}
 	auto code = curl_easy_perform(curl.get());
 	if (code != CURLE_OK) {
-		throw IOException("%s %s: %s", method, url, curl_easy_strerror(code));
+		throw IOException("%s %s: %s", method, shown, curl_easy_strerror(code));
 	}
 	curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &response.status);
 	if (response.status != 200) {
-		throw IOException("%s %s: HTTP %d %s", method, url, response.status, response.body.substr(0, 200));
+		throw IOException("%s %s: HTTP %d %s", method, shown, response.status, response.body.substr(0, 200));
 	}
 	return response;
 }
