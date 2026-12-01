@@ -36,14 +36,15 @@ public:
 private:
 	enum class Source : uint8_t { UNKNOWN, NONE, STATIC, WEB_IDENTITY, CONTAINER, INSTANCE };
 
-	Source Detect();
-	AWSCredentials Fetch(Source source);
+	static Source Detect();
+	static AWSCredentials Fetch(Source source);
 
 	mutex lock;
 	Source source = Source::UNKNOWN;
 	shared_ptr<const AWSCredentials> current;
 	bool refreshing = false;
 	int64_t retry_at = 0;
+	int64_t retry_after = RETRY_AFTER_SECONDS;
 	std::exception_ptr failure;
 };
 

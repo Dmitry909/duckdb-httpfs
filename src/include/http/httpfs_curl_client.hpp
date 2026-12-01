@@ -12,6 +12,8 @@ struct FileOpenerInfo;
 class HTTPState;
 class HTTPFSCurlClient;
 
+string SelectCURLCertPath();
+
 class CURLURLHandle {
 private:
 	explicit CURLURLHandle(CURLU *handle_p);

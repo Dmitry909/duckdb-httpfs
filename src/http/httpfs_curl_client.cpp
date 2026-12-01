@@ -32,7 +32,7 @@ static constexpr const char *CERT_FILE_LOCATIONS[] = {
     "/etc/ssl/cert.pem"};
 
 //! Grab the first path that exists, from a list of well-known locations
-static string SelectCURLCertPath() {
+string SelectCURLCertPath() {
 	for (const auto &ca_file : CERT_FILE_LOCATIONS) {
 		struct stat buf;
 		if (stat(ca_file, &buf) == 0) {

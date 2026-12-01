@@ -5,9 +5,11 @@
 #include "duckdb/common/types/timestamp.hpp"
 #include "duckdb/common/unique_ptr.hpp"
 #include "duckdb/common/vector.hpp"
+#include "http/httpfs_curl_client.hpp"
 
 #include <curl/curl.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -54,21 +56,20 @@ size_t AppendBody(char *data, size_t size, size_t count, void *out) {
 
 Response Call(const char *method, const string &url, const vector<string> &headers, long timeout_ms) {
 	const auto shown = url.substr(0, url.find('?'));
-	unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), &curl_easy_cleanup);
-	if (!curl) {
-		throw IOException("Could not start a request to %s", shown);
+	CURLHandle curl(true);
+	if (const auto ca_file = SelectCURLCertPath(); !ca_file.empty()) {
+		curl.SetOption(CURLOPT_CAINFO, ca_file.c_str());
 	}
 	Response response;
-	curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-	curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, timeout_ms);
-	curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
-	curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-	curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, &AppendBody);
-	curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response.body);
+	curl.SetOption(CURLOPT_URL, url.c_str());
+	curl.SetOption(CURLOPT_TIMEOUT_MS, timeout_ms);
+	curl.SetOption(CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
+	curl.SetOption(CURLOPT_WRITEFUNCTION, &AppendBody);
+	curl.SetOption(CURLOPT_WRITEDATA, &response.body);
 	if (std::strcmp(method, "PUT") == 0) {
-		curl_easy_setopt(curl.get(), CURLOPT_CUSTOMREQUEST, method);
-		curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, "");
-		curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE, 0L);
+		curl.SetOption(CURLOPT_CUSTOMREQUEST, method);
+		curl.SetOption(CURLOPT_POSTFIELDS, "");
+		curl.SetOption(CURLOPT_POSTFIELDSIZE, 0L);
 	}
 	curl_slist *list = nullptr;
 	for (auto &header : headers) {
@@ -76,13 +77,13 @@ Response Call(const char *method, const string &url, const vector<string> &heade
 	}
 	unique_ptr<curl_slist, decltype(&curl_slist_free_all)> header_list(list, &curl_slist_free_all);
 	if (list) {
-		curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, list);
+		curl.SetOption(CURLOPT_HTTPHEADER, list);
 	}
-	auto code = curl_easy_perform(curl.get());
+	auto code = curl.Execute();
 	if (code != CURLE_OK) {
 		throw IOException("%s %s: %s", method, shown, curl_easy_strerror(code));
 	}
-	curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &response.status);
+	response.status = curl.GetResponseCode();
 	if (response.status != 200) {
 		throw IOException("%s %s: HTTP %d %s", method, shown, response.status, response.body.substr(0, 200));
 	}
@@ -288,12 +289,7 @@ AWSCredentialChain::Source AWSCredentialChain::Detect() {
 	if (StringUtil::Lower(Env("AWS_EC2_METADATA_DISABLED")) == "true") {
 		return Source::NONE;
 	}
-	try {
-		current = make_shared_ptr<const AWSCredentials>(Fetch(Source::INSTANCE));
-		return Source::INSTANCE;
-	} catch (std::exception &) {
-		return Source::NONE;
-	}
+	return Source::INSTANCE;
 }
 
 AWSCredentials AWSCredentialChain::Fetch(Source source) {
@@ -332,11 +328,18 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		return Require(ParseAssumeRoleXML(Call("GET", url, {}, REQUEST_TIMEOUT_MS).body), host);
 	}
 	case Source::INSTANCE: {
-		auto token = Call("PUT", string(INSTANCE_HOST) + "/latest/api/token",
-		                  {"X-aws-ec2-metadata-token-ttl-seconds: 21600"}, INSTANCE_PROBE_TIMEOUT_MS)
+		auto host = Env("AWS_EC2_METADATA_SERVICE_ENDPOINT");
+		if (host.empty()) {
+			host = INSTANCE_HOST;
+		}
+		while (!host.empty() && host.back() == '/') {
+			host.pop_back();
+		}
+		auto token = Call("PUT", host + "/latest/api/token", {"X-aws-ec2-metadata-token-ttl-seconds: 21600"},
+		                  INSTANCE_PROBE_TIMEOUT_MS)
 		                 .body;
 		vector<string> headers {"X-aws-ec2-metadata-token: " + token};
-		auto roles_url = string(INSTANCE_HOST) + "/latest/meta-data/iam/security-credentials/";
+		auto roles_url = host + "/latest/meta-data/iam/security-credentials/";
 		auto roles = Call("GET", roles_url, headers, REQUEST_TIMEOUT_MS).body;
 		auto role = roles.substr(0, roles.find('\n'));
 		StringUtil::Trim(role);
@@ -373,7 +376,11 @@ shared_ptr<const AWSCredentials> AWSCredentialChain::Current() {
 			    +[](bool *busy) { return !*busy; }, &refreshing));
 			continue;
 		}
+		const bool probing = source == Source::INSTANCE && !current;
 		if (now < retry_at) {
+			if (probing) {
+				return nullptr;
+			}
 			std::rethrow_exception(failure);
 		}
 		refreshing = true;
@@ -390,11 +397,16 @@ shared_ptr<const AWSCredentials> AWSCredentialChain::Current() {
 		if (fetched) {
 			current = std::move(fetched);
 			retry_at = 0;
+			retry_after = RETRY_AFTER_SECONDS;
 			failure = nullptr;
 			return current;
 		}
 		failure = error;
-		retry_at = now + RETRY_AFTER_SECONDS;
+		retry_at = NowSeconds() + retry_after;
+		if (probing) {
+			retry_after = std::min(retry_after * 2, REFRESH_BEFORE_SECONDS);
+			return nullptr;
+		}
 		if (valid) {
 			return current;
 		}
