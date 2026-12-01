@@ -104,6 +104,9 @@ static void ValidateMultipartUploadPolicy(const S3MultipartUploadPolicy &policy)
 } // namespace
 
 static void SetS3URLStyle(ClientContext &, SetScope, Value &parameter) {
+	if (parameter.IsNull()) {
+		throw InvalidInputException("s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, not NULL");
+	}
 	S3AuthURLParams::ParseStyle(StringValue::Get(parameter));
 }
 
