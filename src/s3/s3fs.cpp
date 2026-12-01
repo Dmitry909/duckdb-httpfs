@@ -1,13 +1,18 @@
 #include "s3/s3fs.hpp"
 
+#include "s3/s3_list.hpp"
 #include "s3/s3_provider.hpp"
 #include "s3/s3_upload_session.hpp"
 #include "s3/s3_url.hpp"
+#include "s3/s3_xml_response.hpp"
 
 #include "duckdb/common/helper.hpp"
+#include "duckdb/common/string_util.hpp"
+#include "duckdb/common/types/uuid.hpp"
 #include "duckdb/logging/file_system_logger.hpp"
 #include "duckdb/logging/logger.hpp"
 #include "duckdb/main/config.hpp"
+#include "duckdb/main/database.hpp"
 #include "duckdb/storage/buffer_manager.hpp"
 
 namespace duckdb {
@@ -108,7 +113,12 @@ shared_ptr<const HTTPRequestSnapshot> S3FileHandle::CreateRequestSnapshot(const 
 	return s3_snapshot.Copy(params);
 }
 
-S3FileHandle::~S3FileHandle() = default;
+S3FileHandle::~S3FileHandle() {
+	try {
+		AbortUpload();
+	} catch (...) { // NOLINT: a destructor cannot report the failed abort
+	}
+}
 
 void S3FileHandle::SetRegion(const string &region) {
 	string previous_region;
@@ -122,7 +132,10 @@ void S3FileHandle::Close() {
 void S3FileHandle::FinalizeUpload() {
 	auto upload_claim = ClaimUpload(false);
 	if (upload_claim) {
-		upload_claim.Get().Finalize();
+		auto uploaded_etag = upload_claim.Get().Finalize();
+		if (!uploaded_etag.empty()) {
+			etag = std::move(uploaded_etag);
+		}
 	}
 }
 
@@ -215,7 +228,8 @@ unique_ptr<HTTPFileHandle> S3FileSystem::CreateHandle(const OpenFileInfo &file, 
 	optional<S3MultipartUploadPolicy> multipart_upload_policy;
 	if (flags.OpenForWriting()) {
 		multipart_upload_policy = auth_params.GetProvider().GetMultipartUploadPolicy();
-		upload_config = S3UploadConfig::ReadFrom(context, *multipart_upload_policy);
+		upload_config = S3UploadConfig::ReadFrom(context, auth_params.GetProvider());
+		upload_config.exclusive = flags.ExclusiveCreate();
 	}
 
 	return make_uniq<S3FileHandle>(*this, file, flags, std::move(request_session), auth_params, upload_config,
@@ -248,11 +262,15 @@ void S3FileHandle::Initialize(const OpenFileInfo &file, Context &context) {
 		auto captured = request_session->Capture();
 		auto &snapshot = captured.snapshot->Cast<S3RequestSnapshot>();
 		weak_ptr<ClientContext> weak_context;
+		weak_ptr<DatabaseInstance> weak_database;
 		if (client_context && refresh_enabled) {
 			weak_context = client_context->shared_from_this();
+		} else if (refresh_enabled) {
+			weak_database = context.GetDatabase().shared_from_this();
 		}
 		auto replacement = snapshot.Copy();
 		replacement->client_context = std::move(weak_context);
+		replacement->database = std::move(weak_database);
 		replacement->credential_refresh_enabled = refresh_enabled;
 		request_session->TryPublish(captured.snapshot, std::move(replacement));
 	}
@@ -280,8 +298,123 @@ FileWriteMode S3FileSystem::GetWriteMode(FileHandle &) {
 	return FileWriteMode::CONCURRENT_SEQUENTIAL;
 }
 
-FileExistence S3FileSystem::TryDirectoryExists(Context &, const string &, optional_ptr<ErrorData>) {
-	return FileExistence::EXISTS;
+string S3FileSystem::GetDirectoryPath(const string &directory, const S3AuthResolveOptions &options) {
+	const auto url_options = options.enable_deprecated_url_parameters ? directory.find('?') : string::npos;
+	auto sep = PathSeparator(directory);
+	auto result = directory.substr(0, url_options);
+	StringUtil::RTrim(result, sep);
+	result += sep;
+	if (url_options != string::npos) {
+		result += directory.substr(url_options);
+	}
+	return result;
+}
+
+FileExistence S3FileSystem::TryDirectoryExists(Context &context, const string &directory,
+                                               optional_ptr<ErrorData> error) {
+	try {
+		const auto options = S3AuthResolveOptions::ForOperation(context);
+		auto path = GetDirectoryPath(directory, options);
+		FileLookupInfo info = {path};
+		auto auth_params = S3AuthResolver::Resolve(context, info, options);
+		if (S3Url::Parse(path, auth_params).GetKey().empty()) {
+			return FileExistence::EXISTS;
+		}
+		auto marker = TryFileExists(context, path, error);
+		if (marker != FileExistence::MISSING) {
+			return marker;
+		}
+		auto session = S3RequestExecutor::CreateSession(context, info.file, auth_params);
+		auto response = AWSListObjectV2::Request(GetEncryptionUtil(), *session, path, "", S3ListMode::FLAT, 1);
+		return response.objects.empty() ? FileExistence::MISSING : FileExistence::EXISTS;
+	} catch (std::exception &ex) {
+		return ClassifyExistenceFailure(ex, error);
+	}
+}
+
+void S3FileSystem::CopyFile(Context &context, const string &source, const string &target) {
+	if (!CanHandleFile(target)) {
+		throw NotImplementedException("%s: CopyFile copies \"%s\" only to an object of the same store, not to \"%s\"",
+		                              GetName(), source, target);
+	}
+	EraseGlobalCacheEntry(target);
+	FileLookupInfo info = {target};
+	auto auth_params = S3AuthResolver::Resolve(context, info);
+	const auto parsed_source = S3Url::Parse(source, auth_params);
+	const auto gcs = auth_params.GetProvider().GetType() == S3ProviderType::GCS;
+	HTTPHeaders headers;
+	headers.Set(gcs ? "x-goog-copy-source" : "x-amz-copy-source",
+	            "/" + parsed_source.GetBucket() + "/" + S3Url::Encode(parsed_source.GetKey(), S3URLEncodeMode::PATH));
+	if (const auto &key = auth_params.GetRequestOptions().sse_customer_key) {
+		headers.Set("x-amz-copy-source-server-side-encryption-customer-algorithm", "AES256");
+		headers.Set("x-amz-copy-source-server-side-encryption-customer-key", key->GetKey());
+		headers.Set("x-amz-copy-source-server-side-encryption-customer-key-md5", key->GetKeyMD5());
+	}
+	auto session = S3RequestExecutor::CreateSession(context, info.file, auth_params);
+	auto copied =
+	    PutRequest(*session, S3RequestOperation::COPY_OBJECT, target, {}, S3RequestQuery(), std::move(headers));
+	auto &response = *copied.response;
+	HTTPFSUtil::ThrowIfRequestError(response, RequestType::PUT_REQUEST, copied.context.display_url);
+	S3XMLError error;
+	if (response.status != HTTPStatusCode::OK_200 || S3XMLResponseParser::TryParseError(response.body, error)) {
+		throw S3RequestUtil::GetRequestError(copied.context, response);
+	}
+}
+
+void S3FileSystem::MoveFile(Context &context, const string &source, const string &target) {
+	CopyFile(context, source, target);
+	RemoveFile(context, source);
+}
+
+void S3FileSystem::CreateDirectory(Context &context, const string &directory) {
+	CreateDirectoryExtended(context, directory, {CreateDirectoryMode::SINGLE});
+}
+
+bool S3FileSystem::CreateDirectoryExtended(Context &context, const string &directory, const CreateDirectoryOptions &) {
+	const auto options = S3AuthResolveOptions::ForOperation(context);
+	auto path = GetDirectoryPath(directory, options);
+	FileLookupInfo info = {path};
+	auto auth_params = S3AuthResolver::Resolve(context, info, options);
+	if (S3Url::Parse(path, auth_params).GetKey().empty()) {
+		return false;
+	}
+	static constexpr const char *CREATE_ID = "x-amz-meta-duckdb-create-id";
+	const auto create_id = UUID::ToString(UUID::GenerateRandomUUID());
+	HTTPHeaders headers;
+	headers.Set("If-None-Match", "*");
+	headers.Set(CREATE_ID, create_id);
+	if (S3UploadConfig::ChecksumEnabled(context, auth_params.GetProvider())) {
+		headers.Set("x-amz-checksum-crc32c", S3UploadSession::EncodeChecksum(absl::crc32c_t {0}));
+	}
+	auto verify = [](const S3RequestResult &result, RequestType request_type) {
+		auto &response = *result.response;
+		HTTPFSUtil::ThrowIfRequestError(response, request_type, result.context.display_url);
+		if (response.status != HTTPStatusCode::OK_200) {
+			throw S3RequestUtil::GetRequestError(result.context, response);
+		}
+	};
+	auto session = S3RequestExecutor::CreateSession(context, info.file, auth_params);
+	auto created = PutRequest(*session, S3RequestOperation::PUT_OBJECT, path, {}, S3RequestQuery(), std::move(headers));
+	if (created.response->status != HTTPStatusCode::PreconditionFailed_412) {
+		verify(created, RequestType::PUT_REQUEST);
+		return true;
+	}
+	auto marker = S3RequestExecutor::RunSession(
+	    GetEncryptionUtil(), *session, S3RequestSpec {path, S3RequestOperation::HEAD_OBJECT, {}, "", "", ""},
+	    [&](S3RequestData &request_data) {
+		    auto &params = request_data.http_params->Cast<HTTPFSParams>();
+		    auto response =
+		        RunHeadRequest(request_data.target, request_data.headers, params, [&](BaseRequest &request) {
+			        return S3RequestExecutor::SendSessionRequest(*session, request_data, request);
+		        });
+		    return HTTPResultBase {std::move(response)};
+	    });
+	if (marker.response->status == HTTPStatusCode::NotFound_404) {
+		return false;
+	}
+	verify(marker, RequestType::HEAD_REQUEST);
+	auto &marker_headers = marker.response->headers;
+	return marker_headers.HasHeader(CREATE_ID) && marker_headers.GetHeaderValue(CREATE_ID) == create_id;
 }
 
 bool S3FileSystem::SupportsListFilesExtended() const {
@@ -303,16 +436,25 @@ void S3FileSystem::AbortFileWrite(FileHandle &handle) {
 }
 
 void S3FileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+	if (nr_bytes < 0) {
+		throw InternalException("S3 write size cannot be negative");
+	}
+	WriteAt(handle, const_data_ptr_cast(buffer), NumericCast<idx_t>(nr_bytes), location, 0, nullptr);
+}
+
+void S3FileSystem::WriteHeld(FileHandle &handle, data_ptr_t buffer, idx_t nr_bytes, idx_t location, uint32_t crc32c,
+                             unique_ptr<FileWriteHold> hold) {
+	WriteAt(handle, buffer, nr_bytes, location, crc32c, std::move(hold));
+}
+
+void S3FileSystem::WriteAt(FileHandle &handle, const_data_ptr_t data, idx_t write_size, idx_t location, uint32_t crc32c,
+                           unique_ptr<FileWriteHold> hold) {
 	auto &s3fh = handle.Cast<S3FileHandle>();
 	if (!s3fh.flags.OpenForWriting()) {
 		throw InternalException("Write called on file not opened in write mode");
 	}
-	if (nr_bytes < 0) {
-		throw InternalException("S3 write size cannot be negative");
-	}
-	auto write_size = NumericCast<idx_t>(nr_bytes);
 	auto upload_claim = s3fh.ClaimUpload(true);
-	auto write_claim = upload_claim.Get().Write(const_data_ptr_cast(buffer), write_size, location);
+	auto write_claim = upload_claim.Get().Write(data, write_size, location, absl::crc32c_t {crc32c}, std::move(hold));
 	{
 		annotated_lock_guard<annotated_mutex> guard(s3fh.cursor_mutex);
 		auto write_end = location + write_size;
